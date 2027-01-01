@@ -198,6 +198,8 @@ public final class BorealiumMixinPlugin implements IMixinConfigPlugin {
      * both OneClient (Polydium) and Standalone Sodium.
      */
     private static final Set<String> SODIUM_REQUIRED_P2SCHED_SUFFIXES = Set.of(
+            ".p2sched.ChunkJobQueueShutdownMixin",
+            ".p2sched.ChunkBuilderShutdownMixin",
             ".p2sched.NativeBufferReferenceMixin",
             ".p2sched.VKIndirectDrawBatchDeleteMixin",
             ".p2sched.VKMultiDrawBatchDeleteMixin"

@@ -40,6 +40,8 @@
     "p2uma.WaylandWindowContentTypeMixin",
     "p2sched.ChunkBuilderClusterMixin",
     "p2sched.ChunkBuilderWorkerClusterMixin",
+    "p2sched.ChunkJobQueueShutdownMixin",
+    "p2sched.ChunkBuilderShutdownMixin",
     "p2sched.AsyncCullThreadPinMixin",
     "p2sched.ServerThreadPinMixin",
     "p2sched.IoExecutorPinMixin",
