@@ -56,6 +56,7 @@ public final class PolydiumTransformMain {
             "net.minecraft.client.Screenshot",
             "net.minecraft.client.renderer.GameRenderer",
             "net.minecraft.client.renderer.LevelRenderer",
+            "net.minecraft.client.renderer.MappableRingBuffer",
             "net.minecraft.client.renderer.state.gui.GuiRenderState",
             "org.polyfrost.polydium.client.perf.FramePath",
             "org.polyfrost.polydium.client.perf.OcclusionDepth"

@@ -1,6 +1,10 @@
 package org.aurora.borealium.vk2;
 
+import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
+import com.mojang.renderpearl.api.pipeline.UniformType;
+
 import java.util.Arrays;
+import java.util.List;
 
 /**
  * Per-{@code VkCommandBuffer} cross-pass dynamic state, pipeline, vertex/index buffer,
@@ -62,6 +66,7 @@ public final class CommandBufferStateCache {
 
     // Set-0 push descriptor state (bindings 0..63)
     private long descLayout = 0L;
+    private long descCompatKey = 0L;
     private long descValidMask = 0L;
     private final byte[] descKind = new byte[MAX_DESCRIPTOR_BINDINGS];
     private final long[] descA = new long[MAX_DESCRIPTOR_BINDINGS];
@@ -109,6 +114,7 @@ public final class CommandBufferStateCache {
 
     public void invalidateDescriptors() {
         descLayout = 0L;
+        descCompatKey = 0L;
         descValidMask = 0L;
         Arrays.fill(descKind, DESC_KIND_NONE);
     }
@@ -232,16 +238,96 @@ public final class CommandBufferStateCache {
     }
 
     /**
+     * Computes a collision-free Vulkan §14.2.2 set-0 pipeline-layout compatibility key for
+     * RenderPearl graphics pipelines, or {@code 0L} if any parameter falls outside the exact
+     * 64-bit encoding (in which case descriptor diffing conservatively falls back to exact
+     * {@code VkPipelineLayout} handle equality).
+     *
+     * <p>Two RenderPearl pipeline layouts are compatibly defined for set 0 iff they have
+     * identically defined push-constant ranges ({@code pushConstantsSize == 0} or matching
+     * {@code size} + {@code stageFlags} with {@code offset == 0}) and identically defined
+     * set-0 push-descriptor bindings (same count and ordered {@link UniformType} sequence).</p>
+     */
+    public static long computeSet0CompatKey(
+            List<BindGroupLayout.UniformDescription> uniforms,
+            int pushConstantsSize,
+            int pushConstantStageFlags) {
+        if (uniforms == null) {
+            return 0L;
+        }
+        int count = uniforms.size();
+        if (count <= 0 || count > 16 || pushConstantsSize < 0 || pushConstantsSize > 255) {
+            return 0L;
+        }
+        int stageCode;
+        if (pushConstantsSize == 0) {
+            stageCode = 0;
+        } else if (pushConstantStageFlags == HoneykrispGpuDetector.VK_SHADER_STAGE_ALL) {
+            stageCode = 0x100;
+        } else if (pushConstantStageFlags != 0 && (pushConstantStageFlags & ~0xFF) == 0) {
+            stageCode = pushConstantStageFlags & 0xFF;
+        } else {
+            return 0L;
+        }
+
+        long key = (1L << 63)
+                | ((long) count)
+                | (((long) pushConstantsSize) << 5)
+                | (((long) stageCode) << 13);
+        for (int i = 0; i < count; i++) {
+            BindGroupLayout.UniformDescription desc = uniforms.get(i);
+            if (desc == null || desc.type() == null) {
+                return 0L;
+            }
+            long typeCode;
+            UniformType type = desc.type();
+            if (type == UniformType.UNIFORM_BUFFER) {
+                typeCode = 1L;
+            } else if (type == UniformType.COMBINED_IMAGE_SAMPLER) {
+                typeCode = 2L;
+            } else if (type == UniformType.TEXEL_BUFFER) {
+                typeCode = 3L;
+            } else {
+                return 0L;
+            }
+            key |= (typeCode << (22 + (i << 1)));
+        }
+        return key;
+    }
+
+    /**
      * Prepares descriptor-diffing for {@code (cbAddr, pipelineLayout)}. Whenever the
      * {@code VkPipelineLayout} handle changes, conservatively clears cached set-0 descriptor
      * entries so descriptor compatibility is never assumed across distinct layouts.
      */
     public void prepareDescriptorDiff(long cbAddr, long pipelineLayout) {
+        prepareDescriptorDiff(cbAddr, pipelineLayout, 0L);
+    }
+
+    /**
+     * Prepares descriptor-diffing for {@code (cbAddr, pipelineLayout)} with an optional
+     * collision-free Vulkan §14.2.2 set-0 compatibility key ({@link #computeSet0CompatKey}).
+     * Preserves cached set-0 bindings across distinct {@code VkPipelineLayout} handles ONLY
+     * when {@code layoutCompatKey != 0L} and matches the previously active key.
+     */
+    public void prepareDescriptorDiff(long cbAddr, long pipelineLayout, long layoutCompatKey) {
         syncCommandBuffer(cbAddr);
-        if (pipelineLayout == 0L || pipelineLayout != this.descLayout) {
-            this.descLayout = pipelineLayout;
+        if (pipelineLayout == 0L) {
+            this.descLayout = 0L;
+            this.descCompatKey = 0L;
             this.descValidMask = 0L;
+            return;
         }
+        if (pipelineLayout == this.descLayout) {
+            return;
+        }
+        if (layoutCompatKey != 0L && layoutCompatKey == this.descCompatKey) {
+            this.descLayout = pipelineLayout;
+            return;
+        }
+        this.descLayout = pipelineLayout;
+        this.descCompatKey = layoutCompatKey;
+        this.descValidMask = 0L;
     }
 
     public boolean isUniformBufferChanged(int binding, long vkBuffer, long offset, long range) {

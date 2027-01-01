@@ -13,6 +13,7 @@
     "p2vk.GuiRendererDepthMixin",
     "p2vk.GuiRenderStateBlurAccessor",
     "p2vk.LevelRendererHiZFlushMixin",
+    "p2vk.MappableRingBufferVk2Mixin",
     "p2vk.MinecraftDirectSwapchainMixin",
     "p2vk.MinecraftPresentOrderMixin",
     "p2vk.PolydiumFramePathAsyncMixin",

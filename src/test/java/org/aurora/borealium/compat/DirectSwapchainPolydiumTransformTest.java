@@ -86,12 +86,16 @@ final class DirectSwapchainPolydiumTransformTest {
                 {encoder, "copyTextureToTexture", "VulkanCommandEncoder.vk2$checkMainTransferWrite"},
                 {encoder, "writeToTexture", "VulkanCommandEncoder.vk2$checkMainTransferWrite"},
                 {encoder, "endCommandBuffer", "DeferredClearTracker.flushAllExcept"},
+                {encoder, "<init>", "AdaptiveInFlightPolicy.startupEncoderRingDepth"},
+                {encoder, "submit", "AdaptiveInFlightPolicy.selectInFlightLag"},
+                {"net.minecraft.client.renderer.MappableRingBuffer", "<init>", "AdaptiveInFlightPolicy.startupMappableRingBufferSlots"},
                 {renderPass, "setPipeline", "VulkanRenderPass.vk2$selectDirectPipeline"},
                 {renderPass, "<init>", "DirectSwapchainFlip.viewportY"},
                 {renderPass, "enableScissor", "DirectSwapchainFlip.rectY"},
                 {renderPass, "disableScissor", "DirectSwapchainFlip.rectY"},
                 {VK + "VulkanRenderPipeline", "compile", "DirectSwapchainFlip.invertFrontFace"},
                 {VK + "VulkanRenderPipeline", "compile", "SpirvScreenSpaceScanner.scan"},
+                {VK + "VulkanRenderPipeline", "compile", "CommandBufferStateCache.computeSet0CompatKey"},
         };
         for (String[] hook : hooks) {
             boolean woven = reaches(hook[0], hook[1], hook[2]);
@@ -103,9 +107,13 @@ final class DirectSwapchainPolydiumTransformTest {
         }
 
         // The surface mixin is shared by both modes; DirectSwapchain.isConfigured() decides there.
+        assertTrue(reaches(surface, "<init>", "AdaptiveInFlightPolicy.startupAcquireSemaphoreCount"));
         assertTrue(reaches(surface, "configure", "DirectSwapchain.isConfigured"));
+        assertTrue(reaches(surface, "configure", "AdaptiveInFlightPolicy.updateSurfaceState"));
         assertTrue(reaches(surface, "blitFromTexture", "VulkanCommandEncoderVk2Access.vk2$finishDirectFrame"));
         assertTrue(reaches(surface, "destroySwapchain", "VK10.vkDestroyImageView"));
+        assertTrue(reaches(surface, "destroySwapchain", "AdaptiveInFlightPolicy.clearSurfaceState"));
+        assertTrue(reaches(surface, "close", "AdaptiveInFlightPolicy.clearSurfaceState"));
 
         // Polydium's captured depth matrix is mirrored exactly where it copies it for the slot.
         assertEquals(mode2, reaches(

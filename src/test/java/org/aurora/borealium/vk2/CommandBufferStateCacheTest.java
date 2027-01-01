@@ -1,9 +1,15 @@
 package org.aurora.borealium.vk2;
 
+import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
+import com.mojang.renderpearl.api.pipeline.UniformType;
 import it.unimi.dsi.fastutil.objects.ReferenceArrayList;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -182,6 +188,89 @@ class CommandBufferStateCacheTest {
             long view = (i & 1) == 0 ? 0x7E10L : 0x7E20L;
             assertTrue(cache.isTexelBufferChanged(4, view), "Oscillating texel view must dirty at " + i);
             cache.recordTexelBuffer(4, view);
+        }
+    }
+
+    @Test
+    void preservesSet0DescriptorsAcrossDistinctCompatiblePipelineLayoutsAndInvalidatesIncompatibleOnes() {
+        List<BindGroupLayout.UniformDescription> terrainUniforms = List.of(
+                new BindGroupLayout.UniformDescription("u_Globals", UniformType.UNIFORM_BUFFER),
+                new BindGroupLayout.UniformDescription("u_SectionTimeInfo", GpuFormat.RGBA8_UNORM),
+                new BindGroupLayout.UniformDescription("u_LightTex", UniformType.COMBINED_IMAGE_SAMPLER),
+                new BindGroupLayout.UniformDescription("u_BlockTex", UniformType.COMBINED_IMAGE_SAMPLER));
+        List<BindGroupLayout.UniformDescription> entityUniforms = List.of(
+                new BindGroupLayout.UniformDescription("u_Globals", UniformType.UNIFORM_BUFFER),
+                new BindGroupLayout.UniformDescription("u_DynamicTransforms", UniformType.UNIFORM_BUFFER),
+                new BindGroupLayout.UniformDescription("Sampler0", UniformType.COMBINED_IMAGE_SAMPLER));
+
+        int stages = 0x11; // VERTEX | FRAGMENT
+        long terrainKeyA = CommandBufferStateCache.computeSet0CompatKey(terrainUniforms, 20, stages);
+        long terrainKeyB = CommandBufferStateCache.computeSet0CompatKey(terrainUniforms, 20, stages);
+        long terrainKeyDiffPushSize = CommandBufferStateCache.computeSet0CompatKey(terrainUniforms, 16, stages);
+        long terrainKeyDiffPushStages = CommandBufferStateCache.computeSet0CompatKey(terrainUniforms, 20, 0xD1);
+        long terrainKeyAllStages = CommandBufferStateCache.computeSet0CompatKey(
+                terrainUniforms, 20, HoneykrispGpuDetector.VK_SHADER_STAGE_ALL);
+        long entityKeyNoPush = CommandBufferStateCache.computeSet0CompatKey(entityUniforms, 0, stages);
+        long entityKeyNoPushAllStages = CommandBufferStateCache.computeSet0CompatKey(
+                entityUniforms, 0, HoneykrispGpuDetector.VK_SHADER_STAGE_ALL);
+
+        assertNotEquals(0L, terrainKeyA);
+        assertEquals(terrainKeyA, terrainKeyB);
+        assertNotEquals(terrainKeyA, terrainKeyDiffPushSize);
+        assertNotEquals(terrainKeyA, terrainKeyDiffPushStages);
+        assertNotEquals(terrainKeyA, terrainKeyAllStages);
+        assertNotEquals(terrainKeyA, entityKeyNoPush);
+        // When pushConstantsSize == 0, there is no VkPushConstantRange so stageFlags is normalized
+        assertEquals(entityKeyNoPush, entityKeyNoPushAllStages);
+
+        // Out-of-range inputs conservatively return 0L (exact VkPipelineLayout handle equality)
+        assertEquals(0L, CommandBufferStateCache.computeSet0CompatKey(null, 0, stages));
+        assertEquals(0L, CommandBufferStateCache.computeSet0CompatKey(List.of(), 0, stages));
+        assertEquals(0L, CommandBufferStateCache.computeSet0CompatKey(terrainUniforms, 256, stages));
+        List<BindGroupLayout.UniformDescription> tooMany = new ArrayList<>();
+        for (int i = 0; i < 17; i++) {
+            tooMany.add(new BindGroupLayout.UniformDescription("u" + i, UniformType.UNIFORM_BUFFER));
+        }
+        assertEquals(0L, CommandBufferStateCache.computeSet0CompatKey(tooMany, 0, stages));
+
+        CommandBufferStateCache cache = new CommandBufferStateCache();
+        long cb = 0x9000L;
+
+        // Bind terrain pipeline layout A and record all 4 set-0 descriptors
+        cache.prepareDescriptorDiff(cb, 0xA001L, terrainKeyA);
+        cache.recordUniformBuffer(0, 0x100L, 0L, 256L);
+        cache.recordTexelBuffer(1, 0x200L);
+        cache.recordSampler(2, 0x300L, 0x400L, 1);
+        cache.recordSampler(3, 0x500L, 0x600L, 1);
+
+        // Switch to DISTINCT VkPipelineLayout handle B with IDENTICAL Vulkan §14.2.2 compat key:
+        // all 4 set-0 bindings must remain valid (zero redundant pushes!)
+        cache.prepareDescriptorDiff(cb, 0xA002L, terrainKeyB);
+        assertFalse(cache.isUniformBufferChanged(0, 0x100L, 0L, 256L));
+        assertFalse(cache.isTexelBufferChanged(1, 0x200L));
+        assertFalse(cache.isSamplerChanged(2, 0x300L, 0x400L, 1));
+        assertFalse(cache.isSamplerChanged(3, 0x500L, 0x600L, 1));
+
+        // Switch to incompatible layout (different uniforms or push-constant range): must invalidate!
+        cache.prepareDescriptorDiff(cb, 0xB001L, entityKeyNoPush);
+        assertTrue(cache.isUniformBufferChanged(0, 0x100L, 0L, 256L));
+        cache.recordUniformBuffer(0, 0x100L, 0L, 256L);
+
+        // Switch to layout with unknown compat key (0L) and different handle: must invalidate!
+        cache.prepareDescriptorDiff(cb, 0xB002L, 0L);
+        assertTrue(cache.isUniformBufferChanged(0, 0x100L, 0L, 256L));
+        cache.recordUniformBuffer(0, 0x100L, 0L, 256L);
+
+        // Adversarial alternating compatible <-> incompatible pipeline transitions never false-hit
+        for (int i = 0; i < 200; i++) {
+            if ((i & 1) == 0) {
+                cache.prepareDescriptorDiff(cb, 0xC001L, terrainKeyA);
+            } else {
+                cache.prepareDescriptorDiff(cb, 0xC002L, entityKeyNoPush);
+            }
+            assertTrue(cache.isUniformBufferChanged(0, 0x100L, 0L, 256L),
+                    "Incompatible layout transition must invalidate at iter " + i);
+            cache.recordUniformBuffer(0, 0x100L, 0L, 256L);
         }
     }
 }

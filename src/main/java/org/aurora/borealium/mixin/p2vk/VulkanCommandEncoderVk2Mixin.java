@@ -29,6 +29,7 @@ import org.aurora.borealium.renderopt.TileLocalOitMapping;
 import org.aurora.borealium.telemetry.BenchTelemetry;
 import org.aurora.borealium.uma2.RenderPassInvalidationBridge;
 import org.aurora.borealium.uma2.RenderPassStateTracker;
+import org.aurora.borealium.vk2.AdaptiveInFlightPolicy;
 import org.aurora.borealium.vk2.AttachmentLayoutTracker;
 import org.aurora.borealium.vk2.CommandBufferStateCache;
 import org.aurora.borealium.vk2.DeferredClearTracker;
@@ -82,7 +83,9 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Constant;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyConstant;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
@@ -132,6 +135,10 @@ public abstract class VulkanCommandEncoderVk2Mixin implements VulkanCommandEncod
     @Shadow
     @Final
     private DestructionQueue<Destroyable> destroyQueue;
+
+    @Shadow
+    @Final
+    private VulkanCommandPool[] commandPools;
 
     @Shadow
     private VkCommandBuffer currentCommandBuffer;
@@ -2900,7 +2907,7 @@ public abstract class VulkanCommandEncoderVk2Mixin implements VulkanCommandEncod
         }
 
         boolean uploaded = vk2$writeToDirectUmaRing(ring, fullWrite, usePrefix, offset, data);
-        if (!uploaded && this.vk2$deferringPostSubmit) {
+        if (!uploaded && PresentOrderCoordinator.INSTANCE.hasPendingPostSubmit()) {
             vk2$completePendingPostSubmitIfAny();
             uploaded = vk2$writeToDirectUmaRing(ring, fullWrite, usePrefix, offset, data);
         }
@@ -3386,6 +3393,35 @@ public abstract class VulkanCommandEncoderVk2Mixin implements VulkanCommandEncod
         } finally {
             this.vk2$inEndCommandBufferFlush = false;
         }
+    }
+
+    // =========================================================================
+    // Adaptive K = 3 in-flight pipeline depth (Wave 11B, TLA+-verified)
+    // =========================================================================
+
+    @ModifyConstant(method = "<init>", constant = @Constant(intValue = 2), require = 4)
+    private static int borealium$widenInFlightRingDepth(int original) {
+        return AdaptiveInFlightPolicy.startupEncoderRingDepth();
+    }
+
+    @ModifyConstant(method = "currentCommandPool", constant = @Constant(longValue = 2L), require = 1)
+    private long borealium$useActualCommandPoolCount(long original) {
+        return this.commandPools != null && this.commandPools.length > 0
+                ? this.commandPools.length
+                : original;
+    }
+
+    @ModifyConstant(method = "destroy", constant = @Constant(intValue = 2), require = 1)
+    private int borealium$destroyAllCommandPools(int original) {
+        return this.commandPools != null && this.commandPools.length > 0
+                ? this.commandPools.length
+                : original;
+    }
+
+    @ModifyConstant(method = "submit", constant = @Constant(longValue = 2L), require = 1)
+    private long borealium$adaptiveSubmitLag(long original) {
+        int allocatedDepth = this.commandPools != null ? this.commandPools.length : (int) original;
+        return AdaptiveInFlightPolicy.selectInFlightLag(allocatedDepth);
     }
 
     // =========================================================================

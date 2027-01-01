@@ -13,6 +13,7 @@ import com.mojang.renderpearl.backend.vulkan.VulkanGpuTexture;
 import com.mojang.renderpearl.backend.vulkan.VulkanUtils;
 import it.unimi.dsi.fastutil.longs.LongList;
 import org.aurora.borealium.compat.ModCompatMatrix;
+import org.aurora.borealium.vk2.AdaptiveInFlightPolicy;
 import org.aurora.borealium.vk2.AsyncPresentQueue;
 import org.aurora.borealium.vk2.DirectSwapchain;
 import org.aurora.borealium.vk2.DirectSwapchainPolicy;
@@ -43,7 +44,9 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Constant;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyConstant;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
@@ -187,8 +190,14 @@ public abstract class VulkanGpuSurfaceVk2Mixin implements DirectSwapchainSurface
         }
     }
 
+    @ModifyConstant(method = "<init>", constant = @Constant(intValue = 2), require = 1)
+    private static int borealium$widenAcquireSemaphores(int original) {
+        return AdaptiveInFlightPolicy.startupAcquireSemaphoreCount();
+    }
+
     @Inject(method = "destroySwapchain", at = @At("HEAD"), require = 1)
     private void borealium$drainAsyncPresentBeforeDestroySwapchain(CallbackInfo ci) {
+        AdaptiveInFlightPolicy.clearSurfaceState();
         AsyncPresentQueue queue = this.vk2$asyncPresent;
         if (queue != null) {
             queue.drainAndAdvanceGeneration();
@@ -300,6 +309,7 @@ public abstract class VulkanGpuSurfaceVk2Mixin implements DirectSwapchainSurface
     @Inject(method = "close", at = @At("HEAD"), require = 1)
     private void borealium$shutdownAsyncPresentOnClose(CallbackInfo ci) {
         this.vk2$activePresentMode = null;
+        AdaptiveInFlightPolicy.clearSurfaceState();
         AsyncPresentQueue queue = this.vk2$asyncPresent;
         if (queue != null) {
             this.vk2$asyncPresent = null;
@@ -329,6 +339,9 @@ public abstract class VulkanGpuSurfaceVk2Mixin implements DirectSwapchainSurface
         this.vk2$configuringPresentMode = null;
         this.vk2$configuringCapsMin = 0;
         this.vk2$configuringCapsMax = 0;
+        int imgCount = this.swapchainImages != null ? this.swapchainImages.size() : 0;
+        int semCount = this.acquireSemaphores != null ? this.acquireSemaphores.length : 0;
+        AdaptiveInFlightPolicy.updateSurfaceState(this.vk2$activePresentMode, imgCount, semCount);
     }
 
     @WrapOperation(

@@ -539,6 +539,7 @@ class PolydiumVulkanCoexistenceTest {
                 "org.aurora.borealium.mixin.p2vk.FrontendGpuSurfaceDirectMixin",
                 "org.aurora.borealium.mixin.p2vk.GameRendererDirectSwapchainMixin",
                 "org.aurora.borealium.mixin.p2vk.GuiRenderStateBlurAccessor",
+                "org.aurora.borealium.mixin.p2vk.MappableRingBufferVk2Mixin",
                 "org.aurora.borealium.mixin.p2vk.MinecraftDirectSwapchainMixin",
                 "org.aurora.borealium.mixin.p2vk.ScreenshotDirectSwapchainMixin",
                 "org.aurora.borealium.mixin.p2vk.VulkanRenderPassVk2Mixin",

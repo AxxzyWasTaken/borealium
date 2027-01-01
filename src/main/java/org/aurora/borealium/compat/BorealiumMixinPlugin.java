@@ -277,6 +277,7 @@ public final class BorealiumMixinPlugin implements IMixinConfigPlugin {
             ".p2vk.GuiRendererDrawVk2Mixin",
             ".p2vk.GuiRenderStateBlurAccessor",
             ".p2vk.LevelRendererHiZFlushMixin",
+            ".p2vk.MappableRingBufferVk2Mixin",
             ".p2vk.MinecraftDirectSwapchainMixin",
             ".p2vk.PolydiumOcclusionDepthDirectMixin",
             ".p2vk.ScreenshotDirectSwapchainMixin",

@@ -983,9 +983,13 @@ public abstract class VulkanRenderPassVk2Mixin
         CommandBufferStateCache cache = encAccess != null ? encAccess.vk2$stateCache() : null;
         boolean extInv = vk2$syncExternalInvalidation(cache);
         if (fastPush && !extInv) {
+            long layoutCompatKey = (Object) this.pipeline instanceof VulkanRenderPipelineVk2Access pAcc
+                    ? pAcc.vk2$set0LayoutCompatKey()
+                    : 0L;
             int res = FastPushDescriptorWriter.tryPush(
                     this.commandBuffer,
                     this.pipeline.pipelineLayout(),
+                    layoutCompatKey,
                     descList,
                     this.uniforms,
                     cache,

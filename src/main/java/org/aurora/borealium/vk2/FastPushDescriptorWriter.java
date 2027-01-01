@@ -149,6 +149,19 @@ public final class FastPushDescriptorWriter {
             VulkanCommandEncoderVk2Access encoderAccess,
             VulkanDevice device,
             VulkanCommandEncoder encoder) {
+        return tryPush(cb, pipelineLayout, 0L, descList, uniforms, stateCache, encoderAccess, device, encoder);
+    }
+
+    public static int tryPush(
+            VkCommandBuffer cb,
+            long pipelineLayout,
+            long layoutCompatKey,
+            List<BindGroupLayout.UniformDescription> descList,
+            ReferenceList<Object> uniforms,
+            CommandBufferStateCache stateCache,
+            VulkanCommandEncoderVk2Access encoderAccess,
+            VulkanDevice device,
+            VulkanCommandEncoder encoder) {
         if (cb == null || pipelineLayout == 0L || descList == null || uniforms == null) {
             return RESULT_FALLBACK;
         }
@@ -174,7 +187,7 @@ public final class FastPushDescriptorWriter {
 
         boolean useStateCache = stateCache != null && VulkanFastPathConfig.isCrossPassStateCacheEnabled();
         if (useStateCache) {
-            stateCache.prepareDescriptorDiff(cb.address(), pipelineLayout);
+            stateCache.prepareDescriptorDiff(cb.address(), pipelineLayout, layoutCompatKey);
         }
         long submitIdx = encoderAccess != null ? encoderAccess.vk2$currentSubmitIndex() : 0L;
 

@@ -12,6 +12,7 @@ import com.mojang.renderpearl.backend.vulkan.VulkanRenderPipeline;
 import org.aurora.borealium.renderopt.TileLocalOitCaps;
 import org.aurora.borealium.renderopt.TileLocalOitMapping;
 import org.aurora.borealium.telemetry.BenchTelemetry;
+import org.aurora.borealium.vk2.CommandBufferStateCache;
 import org.aurora.borealium.vk2.DirectSwapchain;
 import org.aurora.borealium.vk2.DirectSwapchainFlip;
 import org.aurora.borealium.vk2.HoneykrispGpuDetector;
@@ -98,6 +99,9 @@ public abstract class VulkanRenderPipelineVk2Mixin implements VulkanRenderPipeli
 
     @Unique
     private String vk2$debugName;
+
+    @Unique
+    private long vk2$set0LayoutCompatKey = 0L;
 
     @Unique
     private static boolean vk2$isTileLocalAccumulateCandidate(BackendRenderPipeline.CreateInfo createInfo) {
@@ -280,6 +284,12 @@ public abstract class VulkanRenderPipelineVk2Mixin implements VulkanRenderPipeli
             Long localPipe = VK2_COMPILE_TILE_LOCAL_PIPELINE.get();
             if ((Object) compiled instanceof VulkanRenderPipelineVk2Access acc) {
                 acc.vk2$setPushConstantStageFlags(mask);
+                if (createInfo != null) {
+                    acc.vk2$setSet0LayoutCompatKey(CommandBufferStateCache.computeSet0CompatKey(
+                            createInfo.uniforms(),
+                            createInfo.pushConstantsSize(),
+                            mask));
+                }
                 if (localPipe != null && localPipe != 0L) {
                     acc.vk2$setTileLocalOitWithDepthPipeline(localPipe);
                     attached = true;
@@ -498,5 +508,15 @@ public abstract class VulkanRenderPipelineVk2Mixin implements VulkanRenderPipeli
     @Override
     public void vk2$setDebugName(String name) {
         this.vk2$debugName = name;
+    }
+
+    @Override
+    public long vk2$set0LayoutCompatKey() {
+        return this.vk2$set0LayoutCompatKey;
+    }
+
+    @Override
+    public void vk2$setSet0LayoutCompatKey(long compatKey) {
+        this.vk2$set0LayoutCompatKey = compatKey;
     }
 }

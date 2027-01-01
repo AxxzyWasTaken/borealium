@@ -32,4 +32,16 @@ public interface VulkanRenderPipelineVk2Access {
 
     default void vk2$setDebugName(String name) {
     }
+
+    /**
+     * Collision-free Vulkan §14.2.2 set-0 pipeline-layout compatibility key from
+     * {@link CommandBufferStateCache#computeSet0CompatKey}, or {@code 0L} to require exact
+     * {@code VkPipelineLayout} handle equality.
+     */
+    default long vk2$set0LayoutCompatKey() {
+        return 0L;
+    }
+
+    default void vk2$setSet0LayoutCompatKey(long compatKey) {
+    }
 }

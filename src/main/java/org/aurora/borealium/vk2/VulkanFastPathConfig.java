@@ -47,6 +47,10 @@ public final class VulkanFastPathConfig {
     public static final String SYSPROP_ELIDE_SWAP_ACQUIRE_BARRIER = "borealium.elideSwapAcquireBarrier";
     public static volatile boolean elideSwapAcquireBarrier =
             parseDefaultTrue(System.getProperty(SYSPROP_ELIDE_SWAP_ACQUIRE_BARRIER));
+    public static final String SYSPROP_ADAPTIVE_TRIPLE_IN_FLIGHT = "borealium.adaptiveTripleInFlight";
+    public static volatile boolean adaptiveTripleInFlight =
+            parseDefaultTrue(System.getProperty(SYSPROP_ADAPTIVE_TRIPLE_IN_FLIGHT))
+                    && parseDefaultTrue(System.getProperty("borealium.vk2.uncappedTripleInFlight"));
     public static volatile boolean skipStaticOcclusionCapture =
             !"false".equalsIgnoreCase(System.getProperty("borealium.skipStaticOcclusionCapture"));
     /** Live switch; {@link DirectSwapchain#isConfigured()} decides at startup if it can work at all. */
@@ -247,6 +251,10 @@ public final class VulkanFastPathConfig {
         return enabled && elideSwapAcquireBarrier && !runtimeBarrierFallback;
     }
 
+    public static boolean isAdaptiveTripleInFlightEnabled() {
+        return enabled && adaptiveTripleInFlight;
+    }
+
     public static boolean isSkipStaticOcclusionCaptureEnabled() {
         return enabled && skipStaticOcclusionCapture;
     }
@@ -308,6 +316,7 @@ public final class VulkanFastPathConfig {
         fastPushTexelBuffers = true;
         elideEndOfCbBarriers = true;
         elideSwapAcquireBarrier = true;
+        adaptiveTripleInFlight = true;
         skipStaticOcclusionCapture = true;
         runtimeBarrierFallback = false;
         FALLBACK_LOGGED.set(false);
@@ -343,6 +352,7 @@ public final class VulkanFastPathConfig {
         fastPushTexelBuffers = false;
         elideEndOfCbBarriers = false;
         elideSwapAcquireBarrier = false;
+        adaptiveTripleInFlight = false;
         skipStaticOcclusionCapture = false;
     }
 
