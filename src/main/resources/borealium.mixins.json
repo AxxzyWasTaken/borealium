@@ -130,7 +130,16 @@
     "gpudriven.RenderRegionManagerGpuDrivenMixin",
     "gpudriven.DefaultChunkRendererGpuDrivenMixin",
     "gpudriven.SodiumWorldRendererGpuDrivenMixin",
-    "gpudriven.LevelRendererGpuDrivenMixin"
+    "gpudriven.LevelRendererGpuDrivenMixin",
+    "p2itemframe.BlockModelResolverAccessor",
+    "p2itemframe.BlockModelRenderStateAccessor",
+    "p2itemframe.ItemFrameRenderStateMixin",
+    "p2itemframe.ItemFrameRendererMixin",
+    "p2itemframe.MapItemSavedDataMixin",
+    "p2itemframe.MapRenderStateMixin",
+    "p2itemframe.MapInstanceMixin",
+    "p2itemframe.MapTextureManagerMixin",
+    "p2itemframe.MapRendererMixin"
   ],
   "injectors": {
     "defaultRequire": 0

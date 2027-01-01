@@ -51,6 +51,10 @@ public final class ModCompatMatrix {
     public static final String MOD_CLOTH_CONFIG = "cloth-config";
     public static final String MOD_CLOTH_CONFIG_ALT = "cloth-config2";
     public static final String MOD_MODMENU = "modmenu";
+    public static final String MOD_FAST_FRAMERATE = "fast-framerate";
+    public static final String MOD_FAST_FRAMERATE_ALT = "fastframerate";
+    public static final String MOD_FAST_FRAMERATE_SNAKE = "fast_framerate";
+    public static final String MOD_FAST_IMAGE_FRAMES = "fastimageframes";
 
     public static final int MIN_SODIUM_MAJOR = 0;
     public static final int MIN_SODIUM_MINOR = 9;
@@ -118,6 +122,7 @@ public final class ModCompatMatrix {
     private final boolean tekst;
     private final boolean clothConfig;
     private final boolean modMenu;
+    private final boolean fastFramerate;
     private final List<String> detectedCompanionMods;
     private final BooleanSupplier irisShaderQuery;
 
@@ -157,6 +162,10 @@ public final class ModCompatMatrix {
         this.tekst = probe.isModLoaded(MOD_TEKST);
         this.clothConfig = probe.isModLoaded(MOD_CLOTH_CONFIG) || probe.isModLoaded(MOD_CLOTH_CONFIG_ALT);
         this.modMenu = probe.isModLoaded(MOD_MODMENU);
+        this.fastFramerate = probe.isModLoaded(MOD_FAST_FRAMERATE)
+                || probe.isModLoaded(MOD_FAST_FRAMERATE_ALT)
+                || probe.isModLoaded(MOD_FAST_FRAMERATE_SNAKE)
+                || probe.isModLoaded(MOD_FAST_IMAGE_FRAMES);
 
         List<String> companions = new ArrayList<>();
         if (polydium) companions.add(MOD_POLYDIUM);
@@ -183,6 +192,7 @@ public final class ModCompatMatrix {
         if (gnetum) companions.add(MOD_GNETUM);
         if (exordium) companions.add(MOD_EXORDIUM);
         if (tekst) companions.add(MOD_TEKST);
+        if (fastFramerate) companions.add(MOD_FAST_FRAMERATE);
         this.detectedCompanionMods = Collections.unmodifiableList(companions);
 
         if (irisQueryOverride != null) {
@@ -427,6 +437,7 @@ public final class ModCompatMatrix {
     public boolean externalHudModDetected() { return gnetum || exordium; }
     public boolean clothConfigDetected() { return clothConfig; }
     public boolean modMenuDetected() { return modMenu; }
+    public boolean fastFramerateDetected() { return fastFramerate; }
     public List<String> companionMods() { return detectedCompanionMods; }
 
     public Map<String, Boolean> snapshotMap() {
@@ -459,6 +470,7 @@ public final class ModCompatMatrix {
         map.put(MOD_TEKST, tekst);
         map.put(MOD_CLOTH_CONFIG, clothConfig);
         map.put(MOD_MODMENU, modMenu);
+        map.put(MOD_FAST_FRAMERATE, fastFramerate);
         return Collections.unmodifiableMap(map);
     }
 
@@ -523,6 +535,22 @@ public final class ModCompatMatrix {
     public static boolean hasExternalHudMod() { return getInstance().externalHudModDetected(); }
     public static boolean hasClothConfig() { return getInstance().clothConfigDetected(); }
     public static boolean hasModMenu() { return getInstance().modMenuDetected(); }
+    public static boolean hasFastFramerate() { return getInstance().fastFramerateDetected(); }
+
+    /**
+     * Checks whether {@code fast-framerate} ({@code fastframerate} / {@code fast_framerate} /
+     * {@code fastimageframes}) is loaded without failing in offline/unit-test environments.
+     */
+    public static boolean hasFastFramerateSafe() {
+        ModCompatMatrix current = instance;
+        if (current != null) {
+            return current.fastFramerate;
+        }
+        return isModLoadedSafe(MOD_FAST_FRAMERATE)
+                || isModLoadedSafe(MOD_FAST_FRAMERATE_ALT)
+                || isModLoadedSafe(MOD_FAST_FRAMERATE_SNAKE)
+                || isModLoadedSafe(MOD_FAST_IMAGE_FRAMES);
+    }
 
     /**
      * Checks whether SGVulkanite was detected if {@link ModCompatMatrix} has already been

@@ -3,6 +3,7 @@ package org.aurora.borealium.compat;
 import net.fabricmc.loader.api.FabricLoader;
 import org.aurora.borealium.api.BorealiumServices;
 import org.aurora.borealium.gpudriven.GpuDrivenCaps;
+import org.aurora.borealium.itemframe.ItemFrameFastPathConfig;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.MethodInsnNode;
@@ -95,6 +96,10 @@ public final class BorealiumMixinPlugin implements IMixinConfigPlugin {
     public static final String ENTITY_CULLING_MOD_ID = ModCompatMatrix.MOD_ENTITY_CULLING;
     public static final String C2ME_MOD_ID = ModCompatMatrix.MOD_C2ME;
     public static final String SODIUM_LEAF_CULLING_MOD_ID = ModCompatMatrix.MOD_SODIUM_LEAF_CULLING;
+    public static final String FAST_FRAMERATE_MOD_ID = ModCompatMatrix.MOD_FAST_FRAMERATE;
+    public static final String FAST_FRAMERATE_ALT_MOD_ID = ModCompatMatrix.MOD_FAST_FRAMERATE_ALT;
+    public static final String FAST_FRAMERATE_SNAKE_MOD_ID = ModCompatMatrix.MOD_FAST_FRAMERATE_SNAKE;
+    public static final String FAST_IMAGE_FRAMES_MOD_ID = ModCompatMatrix.MOD_FAST_IMAGE_FRAMES;
 
     private static final String SINGLE_QUAD_PARTICLE_SUFFIX = ".p2uma.SingleQuadParticleMixin";
     private static final String BLOCK_RENDERER_LEAF_DEMOTION_SUFFIX = ".t3.BlockRendererLeafDemotionMixin";
@@ -319,6 +324,7 @@ public final class BorealiumMixinPlugin implements IMixinConfigPlugin {
     private boolean entityCullingLoaded;
     private boolean c2meLoaded;
     private boolean sodiumLeafCullingLoaded;
+    private boolean fastFramerateLoaded;
 
     @Override
     public void onLoad(String mixinPackage) {
@@ -346,6 +352,10 @@ public final class BorealiumMixinPlugin implements IMixinConfigPlugin {
         this.entityCullingLoaded = isModLoadedSafe(ENTITY_CULLING_MOD_ID);
         this.c2meLoaded = isModLoadedSafe(C2ME_MOD_ID);
         this.sodiumLeafCullingLoaded = isModLoadedSafe(SODIUM_LEAF_CULLING_MOD_ID);
+        this.fastFramerateLoaded = isModLoadedSafe(FAST_FRAMERATE_MOD_ID)
+                || isModLoadedSafe(FAST_FRAMERATE_ALT_MOD_ID)
+                || isModLoadedSafe(FAST_FRAMERATE_SNAKE_MOD_ID)
+                || isModLoadedSafe(FAST_IMAGE_FRAMES_MOD_ID);
         GpuDrivenCaps.enableMixinVerification();
     }
 
@@ -389,6 +399,9 @@ public final class BorealiumMixinPlugin implements IMixinConfigPlugin {
             case ENTITY_CULLING_MOD_ID -> this.entityCullingLoaded;
             case C2ME_MOD_ID -> this.c2meLoaded;
             case SODIUM_LEAF_CULLING_MOD_ID -> this.sodiumLeafCullingLoaded;
+            case FAST_FRAMERATE_MOD_ID, FAST_FRAMERATE_ALT_MOD_ID, FAST_FRAMERATE_SNAKE_MOD_ID,
+                 FAST_IMAGE_FRAMES_MOD_ID ->
+                    this.fastFramerateLoaded;
             default -> false;
         };
     }
@@ -420,6 +433,13 @@ public final class BorealiumMixinPlugin implements IMixinConfigPlugin {
         }
         if (mixinClassName.endsWith(CHUNK_UPLOAD_PACER_SUFFIX)) {
             return isModLoaded.test(SODIUM_MOD_ID);
+        }
+        if (mixinClassName.contains(".p2itemframe.")) {
+            return ItemFrameFastPathConfig.isEnabledBySystemProperty()
+                    && !isModLoaded.test(FAST_FRAMERATE_MOD_ID)
+                    && !isModLoaded.test(FAST_FRAMERATE_ALT_MOD_ID)
+                    && !isModLoaded.test(FAST_FRAMERATE_SNAKE_MOD_ID)
+                    && !isModLoaded.test(FAST_IMAGE_FRAMES_MOD_ID);
         }
         if (mixinClassName.contains(".cpuopt.")) {
             // Stand down the 4 redundant active-vs-active cpuopt mixins under Polydium so Polydium's
