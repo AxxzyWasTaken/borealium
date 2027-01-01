@@ -1,0 +1,23 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "org.aurora.borealium.mixin",
+  "plugin": "org.aurora.borealium.compat.BorealiumMixinPlugin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "world.CloudRendererFastPathMixin",
+    "world.DebugRendererBlindspotBridgeMixin",
+    "world.FogRendererFastPathMixin",
+    "world.GameRendererFastPathMixin",
+    "world.GameTestBlockHighlightFastPathMixin",
+    "world.LevelExtractorFastPathMixin",
+    "world.LightmapBlindspotBridgeMixin",
+    "world.ToastManagerBlindspotBridgeMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  },
+  "mixinextras": {
+    "minVersion": "0.5.0"
+  }
+}

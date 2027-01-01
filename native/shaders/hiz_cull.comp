@@ -1,0 +1,141 @@
+#version 450
+#extension GL_KHR_shader_subgroup_ballot : require
+
+layout(local_size_x = 32, local_size_y = 1, local_size_z = 1) in;
+
+struct SectionAABB {
+    vec4 minPos; /* xyz = min corner in AABB space, w = unused */
+    vec4 maxPos; /* xyz = max corner in AABB space, w = unused */
+};
+
+layout(set = 0, binding = 0) uniform sampler2D uHiZPyramid;
+
+layout(std430, set = 0, binding = 1) readonly buffer SectionAABBs {
+    SectionAABB aabbs[];
+};
+
+layout(std430, set = 0, binding = 2) writeonly buffer VisibilityOut {
+    uint visibleWords[];
+};
+
+layout(push_constant) uniform Push {
+    mat4 viewProj;
+    vec4 camPosAndExpand; /* xyz = camera position in AABB space, w = conservative expansion margin */
+    uint hizWidth;
+    uint hizHeight;
+    uint mipCount;
+    uint sectionCount;
+    uint reverseZ;
+    float depthBias;
+    float nearPlane;
+    uint pad0;
+} pc;
+
+shared uint sFallbackMask;
+
+bool testSectionVisible(uint idx) {
+    if (idx >= pc.sectionCount) {
+        return false;
+    }
+
+    float expand = pc.camPosAndExpand.w;
+    vec3 bmin = aabbs[idx].minPos.xyz - vec3(expand);
+    vec3 bmax = aabbs[idx].maxPos.xyz + vec3(expand);
+
+    /* Guard 1: Camera inside expanded AABB -> always visible. */
+    vec3 cam = pc.camPosAndExpand.xyz;
+    if (all(greaterThanEqual(cam, bmin)) && all(lessThanEqual(cam, bmax))) {
+        return true;
+    }
+
+    vec2 ndcMin = vec2(1e9);
+    vec2 ndcMax = vec2(-1e9);
+    float minZ = 1e9;
+    float maxZ = -1e9;
+
+    /* Project all 8 AABB corners and guard against near-plane / behind-camera straddling. */
+    for (int i = 0; i < 8; ++i) {
+        vec3 corner = vec3(
+            ((i & 1) != 0) ? bmax.x : bmin.x,
+            ((i & 2) != 0) ? bmax.y : bmin.y,
+            ((i & 4) != 0) ? bmax.z : bmin.z
+        );
+        vec4 clip = pc.viewProj * vec4(corner, 1.0);
+
+        /* Guard 2: Behind camera or straddling near plane -> conservatively visible. */
+        if (clip.w <= 1e-5) {
+            return true;
+        }
+        if (pc.reverseZ != 0u) {
+            if (clip.z > clip.w) {
+                return true;
+            }
+        } else {
+            if (clip.z < 0.0) {
+                return true;
+            }
+        }
+
+        vec3 ndc = clip.xyz / clip.w;
+        ndcMin = min(ndcMin, ndc.xy);
+        ndcMax = max(ndcMax, ndc.xy);
+        minZ = min(minZ, ndc.z);
+        maxZ = max(maxZ, ndc.z);
+    }
+
+    vec2 uvMin = clamp(ndcMin * 0.5 + 0.5, vec2(0.0), vec2(1.0));
+    vec2 uvMax = clamp(ndcMax * 0.5 + 0.5, vec2(0.0), vec2(1.0));
+
+    if (uvMax.x <= 0.0 || uvMin.x >= 1.0 || uvMax.y <= 0.0 || uvMin.y >= 1.0) {
+        return false;
+    }
+
+    vec2 rectPixels = (uvMax - uvMin) * vec2(float(pc.hizWidth), float(pc.hizHeight));
+    float maxDim = max(rectPixels.x, rectPixels.y);
+    int mip = clamp(int(ceil(log2(max(maxDim, 1.0)))), 0, int(pc.mipCount) - 1);
+
+    ivec2 mipSize = max(ivec2(1), ivec2(int(pc.hizWidth >> uint(mip)), int(pc.hizHeight >> uint(mip))));
+    int tx0 = clamp(int(floor(uvMin.x * float(mipSize.x))), 0, mipSize.x - 1);
+    int ty0 = clamp(int(floor(uvMin.y * float(mipSize.y))), 0, mipSize.y - 1);
+    int tx1 = clamp(int(floor(uvMax.x * float(mipSize.x))), 0, mipSize.x - 1);
+    int ty1 = clamp(int(floor(uvMax.y * float(mipSize.y))), 0, mipSize.y - 1);
+
+    float d00 = texelFetch(uHiZPyramid, ivec2(tx0, ty0), mip).r;
+    float d10 = texelFetch(uHiZPyramid, ivec2(tx1, ty0), mip).r;
+    float d01 = texelFetch(uHiZPyramid, ivec2(tx0, ty1), mip).r;
+    float d11 = texelFetch(uHiZPyramid, ivec2(tx1, ty1), mip).r;
+
+    if (pc.reverseZ != 0u) {
+        float hizMin = min(min(d00, d10), min(d01, d11));
+        float boxClosestZ = clamp(maxZ, 0.0, 1.0);
+        return boxClosestZ >= (hizMin - pc.depthBias);
+    } else {
+        float hizMax = max(max(d00, d10), max(d01, d11));
+        float boxClosestZ = clamp(minZ, 0.0, 1.0);
+        return boxClosestZ <= (hizMax + pc.depthBias);
+    }
+}
+
+void main() {
+    uint idx = gl_GlobalInvocationID.x;
+    bool visible = testSectionVisible(idx);
+
+    if (gl_SubgroupSize == 32u) {
+        uvec4 ballot = subgroupBallot(visible);
+        if (subgroupElect()) {
+            visibleWords[gl_WorkGroupID.x] = ballot.x;
+        }
+    } else {
+        if (gl_LocalInvocationIndex == 0u) {
+            sFallbackMask = 0u;
+        }
+        barrier();
+        if (visible) {
+            atomicOr(sFallbackMask, 1u << gl_LocalInvocationIndex);
+        }
+        barrier();
+        if (gl_LocalInvocationIndex == 0u) {
+            visibleWords[gl_WorkGroupID.x] = sFallbackMask;
+        }
+    }
+}

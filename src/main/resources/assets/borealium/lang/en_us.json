@@ -1,0 +1,82 @@
+{
+  "key.category.borealium.general": "Borealium",
+  "key.borealium.toggle": "Toggle Borealium (Live A/B)",
+
+  "borealium.toggle.on": "Borealium: ON (%s)",
+  "borealium.toggle.off": "Borealium: OFF (Sodium Baseline)",
+
+  "borealium.config.title": "Borealium Settings",
+
+  "borealium.category.general": "General & Presets",
+  "borealium.category.shaders": "Apple GPU & TBDR Shaders",
+  "borealium.category.culling": "NEON Meshing & Culling",
+  "borealium.category.memory": "UMA Memory & P-Core Threading",
+  "borealium.category.telemetry": "Telemetry & Debug",
+
+  "borealium.preset.balanced": "Balanced",
+  "borealium.preset.balanced.desc": "Balanced: TBDR shaders, Early-Z, NEON lossless quad opt, tight AABB, front-to-back sort, 64 MiB UMA ring, indirect batching, P-core pinning (greedy merge OFF for full resource-pack safety).",
+  "borealium.preset.max_fps": "Max FPS",
+  "borealium.preset.max_fps.desc": "Max FPS: Adds fast nearest sampling, greedy quad merging, Vulkan Hi-Z occlusion culling, 96 MiB UMA ring, and aggressive particle LOD.",
+  "borealium.preset.ultra_safe": "Ultra Safe",
+  "borealium.preset.ultra_safe.desc": "Ultra Safe: Zero-visual-change wins only (P-core pinning, UMA staging, indirect draw coalescing, front-to-back TBDR sorting, and Early-Z).",
+  "borealium.preset.disabled": "Disabled",
+  "borealium.preset.disabled.desc": "Disabled: Instant vanilla-Sodium passthrough for live A/B FPS comparison.",
+
+  "borealium.option.enabled": "Enable Borealium",
+  "borealium.option.enabled.tooltip": "Master switch for all Borealium optimizations. Toggle live in-game with F8 for instant A/B comparison against baseline Sodium.",
+  "borealium.option.preset": "Optimization Preset",
+  "borealium.option.preset.tooltip": "One-click hardware profile. Changing this applies the preset values when saving.",
+  "borealium.option.open_cloth_config": "Open Full Borealium Settings (Cloth Config)",
+  "borealium.option.open_cloth_config.tooltip": "Opens Borealium's full tabbed Cloth Config screen with live hardware and modpack compatibility diagnostics.",
+
+  "borealium.option.tbdr_shader_opt": "TBDR Shader Optimizations",
+  "borealium.option.tbdr_shader_opt.tooltip": "Apple Silicon TBDR fragment/vertex shader optimizations including dead RGSS stripping. Automatically deferred when an Iris shader pack is active.",
+  "borealium.option.early_fragment_tests": "Early-Z Fragment Tests",
+  "borealium.option.early_fragment_tests.tooltip": "Enables layout(early_fragment_tests) on opaque terrain shaders so Apple's TBDR HSR discards occluded fragments before shading.",
+  "borealium.option.fp16_shader_math": "FP16 Shader Math",
+  "borealium.option.fp16_shader_math.tooltip": "Uses mediump/FP16 arithmetic for colors, fog, and lighting interpolants to double ALU throughput and reduce register pressure on Apple GPUs.",
+  "borealium.option.fast_nearest_sampling": "Fast Nearest Sampling",
+  "borealium.option.fast_nearest_sampling.tooltip": "Replaces multi-tap texture filtering paths with single-sample nearest fetches on opaque terrain for maximum fill-rate.",
+
+  "borealium.option.neon_quad_optimizer": "NEON Lossless Quad Optimizer",
+  "borealium.option.neon_quad_optimizer.tooltip": "Uses ARM64 NEON SIMD routines to strip degenerate quads and pack chunk geometry losslessly during meshing.",
+  "borealium.option.greedy_quad_merging": "Greedy Quad Merging",
+  "borealium.option.greedy_quad_merging.tooltip": "Merges adjacent coplanar identical block faces to slash vertex count. Off in Balanced for 100% custom resource-pack safety.",
+  "borealium.option.inner_leaf_solid_demotion": "TBDR Interior Leaf Pass Demotion",
+  "borealium.option.inner_leaf_solid_demotion.tooltip": "Demotes completely surrounded interior leaf blocks from CUTOUT to SOLID during chunk meshing so Apple Silicon TBDR hardware HSR rejects occluded forest fragments while preserving Fancy outer silhouettes.",
+  "borealium.option.circular_render_distance": "Circular Render Distance Cutoff",
+  "borealium.option.circular_render_distance.tooltip": "Optional horizontal (XZ) nearest-point circular cutoff at RD * 16 blocks (disabled at RD <= 4, no Y clipping). Off by default since Sodium's OcclusionCuller already applies cylinder distance culling to full sections; useful with Tight AABB Culling or when fog occlusion is off.",
+  "borealium.option.front_to_back_sorting": "Front-to-Back TBDR Sorting",
+  "borealium.option.front_to_back_sorting.tooltip": "Sorts opaque chunk sections near-to-far so Apple's TBDR Hidden Surface Removal rejects occluded tiles early.",
+  "borealium.option.tight_aabb_culling": "Tight Section AABB Culling",
+  "borealium.option.tight_aabb_culling.tooltip": "Uses tight populated geometry bounds instead of full 16x16x16 section cubes for frustum and occlusion tests.",
+  "borealium.option.vulkan_hiz_culling": "Vulkan Hi-Z Occlusion Culling",
+  "borealium.option.vulkan_hiz_culling.tooltip": "Performs hierarchical Z-buffer occlusion tests against the previous frame's depth pyramid to skip hidden chunk sections.",
+  "borealium.option.entity_particle_opt": "Entity & Particle Optimization",
+  "borealium.option.entity_particle_opt.tooltip": "Applies fast frustum/distance culling and batching optimizations for entities and particles (auto-defers to EntityCulling when present).",
+  "borealium.option.aggressive_particle_lod": "Aggressive Particle LOD",
+  "borealium.option.aggressive_particle_lod.tooltip": "Tightens distance-based particle culling and LOD thinning during dense particle storms for Max FPS.",
+
+  "borealium.option.uma_zero_copy_staging": "UMA Zero-Copy Staging",
+  "borealium.option.uma_zero_copy_staging.tooltip": "Exploits Apple Silicon's unified memory architecture with persistently mapped coherent staging rings to eliminate extra copies.",
+  "borealium.option.staging_ring_mib": "UMA Staging Ring Size",
+  "borealium.option.staging_ring_mib.tooltip": "Total size of the unified-memory staging ring buffer (16-256 MiB; 64 MiB default, 96 MiB in Max FPS).",
+  "borealium.option.indirect_batch_consolidation": "Indirect Draw Batch Consolidation",
+  "borealium.option.indirect_batch_consolidation.tooltip": "Coalesces adjacent chunk draw commands into larger MultiDrawIndirect batches to cut driver and CPU submission overhead.",
+  "borealium.option.pcore_thread_pinning": "P-Core Thread Pinning",
+  "borealium.option.pcore_thread_pinning.tooltip": "Pins render and chunk-builder workers onto Apple Silicon Performance cores and avoids E-core scheduling stalls.",
+  "borealium.option.chunk_builder_threads": "Chunk Builder Threads Override",
+  "borealium.option.chunk_builder_threads.tooltip": "Override chunk builder worker count (0 = Auto based on detected P-core count, max 32).",
+
+  "borealium.option.f3_telemetry_overlay": "F3 Telemetry Overlay",
+  "borealium.option.f3_telemetry_overlay.tooltip": "Displays Borealium hardware, culling, quad reduction, and A/B status metrics in the F3 debug overlay.",
+
+  "borealium.compat.iris_active_notice": "Iris shader pack detected: Borealium TBDR shader rewrites are automatically deferred to preserve shader compatibility.",
+
+  "borealium.option.copy_jvm_flags.optimal": "Copy General JVM Flags (Optimal)",
+  "borealium.option.copy_jvm_flags.missing": "Copy Recommended JVM Flags (Missing)",
+
+  "borealium.unit.mib": "%s MiB",
+  "borealium.unit.auto": "Auto",
+  "borealium.unit.threads": "%s threads"
+}

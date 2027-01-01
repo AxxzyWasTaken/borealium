@@ -1,0 +1,21 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "org.aurora.borealium.mixin.t2",
+  "plugin": "org.aurora.borealium.compat.BorealiumMixinPlugin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "RenderSystemAccessor",
+    "PipelineCacheAccessor",
+    "ShaderChunkRendererMixin",
+    "PipelineBuilderMixin",
+    "UniformBufferManagerFadeMixin",
+    "DefaultChunkRendererNoFadeMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  },
+  "mixinextras": {
+    "minVersion": "0.5.0"
+  }
+}

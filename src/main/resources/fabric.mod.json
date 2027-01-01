@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "id": "borealium",
+  "version": "${version}",
+  "name": "Borealium",
+  "description": "Apple Silicon (TBDR + UMA + ARM64 NEON) hardware performance accelerator for Sodium on Minecraft 26.3.",
+  "authors": ["AxxzyWasTaken"],
+  "contact": {
+    "homepage": "https://github.com/AxxzyWasTaken/borealium",
+    "sources": "https://github.com/AxxzyWasTaken/borealium",
+    "issues": "https://github.com/AxxzyWasTaken/borealium/issues"
+  },
+  "license": "LGPL-3.0-only",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "org.aurora.borealium.BorealiumMod"
+    ],
+    "mixinsquared": [
+      "org.aurora.borealium.compat.PolydiumVulkanMixinCanceller"
+    ]
+  },
+  "mixins": [
+    "borealium.chunkload.mixins.json",
+    "borealium.cpuopt.mixins.json",
+    "borealium.mixins.json",
+    "borealium.t1.mixins.json",
+    "borealium.t2.mixins.json",
+    "borealium.t3.mixins.json",
+    "borealium.t4.mixins.json",
+    "borealium.t5.mixins.json",
+    "borealium.t6.mixins.json",
+    "borealium.t7.mixins.json",
+    "borealium.t8.mixins.json",
+    "borealium.t9.mixins.json",
+    "borealium.t10.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.19.0",
+    "minecraft": "26.3",
+    "sodium": ">=0.9.0",
+    "java": ">=25"
+  },
+  "suggests": {
+    "cloth-config": "*"
+  }
+}

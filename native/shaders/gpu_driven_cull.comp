@@ -1,0 +1,534 @@
+#version 450
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_ballot : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+#extension GL_KHR_shader_subgroup_vote : require
+
+/*
+ * Zero-CPU-readback Two-Phase GPU-driven terrain compute culler for Borealium
+ * (Apple Silicon AGX3B / Mesa Honeykrisp, Vulkan 1.2 + drawIndirectCount).
+ *
+ * Phase 0 (before opaque terrain render pass):
+ *   1. Filters active sections against Sodium's 256-bit per-region BFS/fog
+ *      visibility bitmask (zero CPU per-section loop).
+ *   2. Performs exact 6-plane frustum AABB test (standard-Z, finite reverse-Z,
+ *      and infinite reverse-Z).
+ *   3. Performs exact 6-direction normal-cone backface culling matching Sodium's
+ *      DefaultChunkRenderer.getVisibleFaces (with +/-3 block margin).
+ *   4. When prev-frame opaque Hi-Z is valid AND section bounds are verified AND
+ *      section is outside the 1-chunk guard, tests conservative prev-frame Hi-Z:
+ *        - Visible: coalesces contiguous slices (up to 4 draws) and compacts
+ *          via uniform subgroup compaction into phase1 indirect/count buffers.
+ *        - Rejected by prev-frame Hi-Z: appends slotIdx into Phase2QueueBuffer
+ *          and updates dispatchX atomically (ZERO CPU readback).
+ *
+ * Phase 1 (dispatched via vkCmdDispatchIndirect immediately after opaque-only
+ *          mid-frame Hi-Z build, BEFORE solid entities and BEFORE translucents):
+ *   1. Reads only Phase-1-rejected section slots from Phase2QueueBuffer.
+ *   2. Re-tests each candidate against the FRESH CURRENT-FRAME OPAQUE-ONLY Hi-Z
+ *      pyramid using currViewProj and currCam (zero parallax error, zero
+ *      sideways-strafing holes, zero block-break / door / piston / remesh holes,
+ *      zero water/ice/glass self-occlusion).
+ *   3. Compacts newly visible disoccluded sections into phase2 indirect/count
+ *      buffers for immediate Phase-2 vkCmdDrawIndexedIndirectCount submission.
+ */
+
+layout(local_size_x = 32, local_size_y = 1, local_size_z = 1) in;
+
+const uint MAX_SECTIONS      = 65536u;
+const uint MAX_REGION_SLOTS  = 1024u;
+const uint MAX_BUCKETS       = 2048u; /* MAX_REGION_SLOTS * 2 (SOLID=0, CUTOUT=1) */
+const uint META_REGION_MASK  = 0xFFFu;
+const uint META_PASS_BIT     = 1u << 12u;
+const uint META_ACTIVE_BIT   = 1u << 13u;
+const uint META_SLICE_SHIFT  = 14u;
+const uint META_SLICE_MASK   = 0x7Fu;
+const uint META_BOUNDS_BIT   = 1u << 21u;
+const uint META_LOCAL_SHIFT  = 22u;
+const uint META_LOCAL_MASK   = 0xFFu;
+
+const float QUANT_MIN        = -4.0;
+const float QUANT_SPAN       = 24.0;
+const float INV_U16          = 1.0 / 65535.0;
+
+layout(push_constant) uniform CullPhasePush {
+    uint phase; /* 0 = Phase 1 linear [0..highWater), 1 = Phase 2 indirect queue, 2 = Phase 1 compact activeSlots[] */
+} pc;
+
+/* 320 bytes (80 x uint32), updated once per frame via mapped UMA buffer */
+layout(set = 0, binding = 0, std140) uniform CameraCullParams {
+    vec4  frustumPlanes[6];   /* Current frame 6 normalized inward clip planes */
+    mat4  prevViewProj;       /* Previous frame VP for Phase 1 Hi-Z */
+    mat4  currViewProj;       /* Current frame VP for Phase 2 Hi-Z */
+    ivec4 camBlockInt;        /* xyz = currCamInt, w = useBlockFaceCulling */
+    vec4  camBlockFrac;       /* xyz = currCamFrac, w = frustumAabbMargin */
+    ivec4 prevCamBlockInt;    /* xyz = prevCamInt, w = hizValid */
+    vec4  prevCamBlockFrac;   /* xyz = prevCamFrac, w = hizExpandMargin */
+    uvec4 hizParams;          /* x = width, y = height, z = mipCount, w = reverseZ */
+    uvec4 cullParams;         /* x = sectionHighWater, y = maxTotalDraws, z = depthBiasBits, w = nearPlaneBits */
+} cam;
+
+/* 80 bytes (20 x uint32) per section; persistent DEVICE_LOCAL SSBO */
+struct SectionMetadata {
+    ivec3 sectionCoord;       /* (sx, sy, sz) chunk section coordinates */
+    uint  metaWord;           /* [0..11] regionSlot | [12] pass | [13] active | [14..20] sliceMask | [21] boundsValid | [22..29] localIdx */
+    int   baseVertex;         /* BufferSegment vertex offset */
+    uint  firstIndex;         /* SharedQuadIndexBuffer firstIndex (0) */
+    uint  facingListLo;       /* Sodium facingList bytes [0..3] */
+    uint  facingListHi;       /* Sodium facingList bytes [4..6] */
+    uint  qMinXY;             /* packed u16 (minX, minY) in [-4, 20] */
+    uint  qMinZMaxX;          /* packed u16 (minZ, maxX) in [-4, 20] */
+    uint  qMaxYZ;             /* packed u16 (maxY, maxZ) in [-4, 20] */
+    uint  sliceVerts0;        /* vertexCount[0] */
+    uint  sliceVerts1;        /* vertexCount[1] */
+    uint  sliceVerts2;        /* vertexCount[2] */
+    uint  sliceVerts3;        /* vertexCount[3] */
+    uint  sliceVerts4;        /* vertexCount[4] */
+    uint  sliceVerts5;        /* vertexCount[5] */
+    uint  sliceVerts6;        /* vertexCount[6] */
+    uint  pad0;
+    uint  pad1;
+};
+
+layout(set = 0, binding = 1, std430) readonly buffer SectionMetaBuffer {
+    SectionMetadata sections[];
+};
+
+struct DrawIndexedIndirectCmd {
+    uint indexCount;
+    uint instanceCount;
+    uint firstIndex;
+    int  vertexOffset;
+    uint firstInstance;
+};
+
+layout(set = 0, binding = 2, std430) writeonly buffer IndirectOutBuffer {
+    DrawIndexedIndirectCmd indirectCmds[];
+};
+
+layout(set = 0, binding = 3, std430) buffer DrawCountBuffer {
+    uint drawCounts[];
+};
+
+layout(set = 0, binding = 4) uniform sampler2D u_HiZ;
+
+/* Per-frame UMA visibility bitmask + tight per-bucket indirect layout + compact active slot list */
+layout(set = 0, binding = 5, std430) readonly buffer FrameVisibilityBuffer {
+    uint regionVisBits[MAX_REGION_SLOTS * 8u];
+    uint bucketBaseOffset[MAX_BUCKETS];
+    uint bucketMaxDraws[MAX_BUCKETS];
+    uint activeSlots[MAX_SECTIONS];
+};
+
+/* Per-slot DEVICE_LOCAL Phase 2 queue & indirect dispatch header (256 KiB + 16 B) */
+layout(set = 0, binding = 6, std430) buffer Phase2QueueBuffer {
+    uint dispatchX;
+    uint dispatchY;
+    uint dispatchZ;
+    uint rejectedCount;
+    uint rejectedSlots[MAX_SECTIONS];
+};
+
+float dequantCoord(uint q) {
+    return QUANT_MIN + (float(q & 0xFFFFu) * INV_U16) * QUANT_SPAN;
+}
+
+bool testFrustum(vec3 bMin, vec3 bMax) {
+    for (int i = 0; i < 6; ++i) {
+        vec4 p = cam.frustumPlanes[i];
+        vec3 posVert = vec3(
+            p.x >= 0.0 ? bMax.x : bMin.x,
+            p.y >= 0.0 ? bMax.y : bMin.y,
+            p.z >= 0.0 ? bMax.z : bMin.z
+        );
+        if (dot(p.xyz, posVert) + p.w < 0.0) {
+            return false;
+        }
+    }
+    return true;
+}
+
+uint computeVisibleFacings(ivec3 secCoord) {
+    if (cam.camBlockInt.w == 0) {
+        return 0x7Fu;
+    }
+    ivec3 bMin = secCoord * 16;
+    ivec3 bMax = bMin + ivec3(16);
+    ivec3 cPos = cam.camBlockInt.xyz;
+
+    uint mask = 1u << 6u; /* UNASSIGNED always visible */
+    if (cPos.x > bMin.x - 3) mask |= (1u << 0u); /* POS_X */
+    if (cPos.y > bMin.y - 3) mask |= (1u << 1u); /* POS_Y */
+    if (cPos.z > bMin.z - 3) mask |= (1u << 2u); /* POS_Z */
+    if (cPos.x < bMax.x + 3) mask |= (1u << 3u); /* NEG_X */
+    if (cPos.y < bMax.y + 3) mask |= (1u << 4u); /* NEG_Y */
+    if (cPos.z < bMax.z + 3) mask |= (1u << 5u); /* NEG_Z */
+    return mask;
+}
+
+uint getSliceVertexCount(SectionMetadata sec, uint idx) {
+    if (idx == 0u) return sec.sliceVerts0;
+    if (idx == 1u) return sec.sliceVerts1;
+    if (idx == 2u) return sec.sliceVerts2;
+    if (idx == 3u) return sec.sliceVerts3;
+    if (idx == 4u) return sec.sliceVerts4;
+    if (idx == 5u) return sec.sliceVerts5;
+    if (idx == 6u) return sec.sliceVerts6;
+    return 0u;
+}
+
+uint getSliceFacing(SectionMetadata sec, uint idx) {
+    if (idx < 4u) {
+        return (sec.facingListLo >> (idx * 8u)) & 0xFFu;
+    }
+    return (sec.facingListHi >> ((idx - 4u) * 8u)) & 0xFFu;
+}
+
+/*
+ * Conservative Hi-Z occlusion test against either previous-frame Hi-Z (phase 0)
+ * or current-frame opaque-only Hi-Z (phase 1).
+ * Returns true if the section MUST BE DRAWN (visible or conservative bypass).
+ */
+bool testHiZ(
+    ivec3 secCoord,
+    vec3 localMin,
+    vec3 localMax,
+    vec3 currAabbMin,
+    vec3 currAabbMax,
+    bool useCurrentFrameMatrix
+) {
+    float expand = cam.prevCamBlockFrac.w;
+
+    /* Guard 1: Current camera inside expanded section AABB -> never cull. */
+    vec3 cPad = vec3(expand + 1.0);
+    if (all(lessThanEqual(currAabbMin - cPad, vec3(0.0))) &&
+        all(greaterThanEqual(currAabbMax + cPad, vec3(0.0)))) {
+        return true;
+    }
+
+    ivec3 refCamInt  = useCurrentFrameMatrix ? cam.camBlockInt.xyz  : cam.prevCamBlockInt.xyz;
+    vec3  refCamFrac = useCurrentFrameMatrix ? cam.camBlockFrac.xyz : cam.prevCamBlockFrac.xyz;
+    mat4  refVP      = useCurrentFrameMatrix ? cam.currViewProj     : cam.prevViewProj;
+
+    vec3 refOrigin = vec3(secCoord * 16 - refCamInt) - refCamFrac;
+    vec3 bMin = refOrigin + localMin - vec3(expand);
+    vec3 bMax = refOrigin + localMax + vec3(expand);
+
+    /* Guard 2: Reference camera inside expanded AABB -> never cull. */
+    if (all(lessThanEqual(bMin - vec3(1.0), vec3(0.0))) &&
+        all(greaterThanEqual(bMax + vec3(1.0), vec3(0.0)))) {
+        return true;
+    }
+
+    bool  reverseZ  = (cam.hizParams.w != 0u);
+    float nearPlane = max(uintBitsToFloat(cam.cullParams.w), 1e-4);
+
+    vec2  ndcMin = vec2( 1e9);
+    vec2  ndcMax = vec2(-1e9);
+    float minZ   =  1e9;
+    float maxZ   = -1e9;
+
+    for (int i = 0; i < 8; ++i) {
+        vec3 corner = vec3(
+            ((i & 1) != 0) ? bMax.x : bMin.x,
+            ((i & 2) != 0) ? bMax.y : bMin.y,
+            ((i & 4) != 0) ? bMax.z : bMin.z
+        );
+        vec4 clip = refVP * vec4(corner, 1.0);
+
+        /* Guard 3: Corner behind camera, straddling near plane, or NaN -> never cull. */
+        if (!(clip.w > nearPlane)) {
+            return true;
+        }
+        if (reverseZ) {
+            if (!(clip.z <= clip.w)) {
+                return true;
+            }
+        } else {
+            if (!(clip.z >= 0.0)) {
+                return true;
+            }
+        }
+
+        float invW = 1.0 / clip.w;
+        vec3 ndc = clip.xyz * invW;
+        ndcMin = min(ndcMin, ndc.xy);
+        ndcMax = max(ndcMax, ndc.xy);
+        minZ   = min(minZ, ndc.z);
+        maxZ   = max(maxZ, ndc.z);
+    }
+
+    vec2 uvMin = ndcMin * 0.5 + 0.5;
+    vec2 uvMax = ndcMax * 0.5 + 0.5;
+
+    /* Guard 4: Partially outside reference viewport (or NaN) -> never cull. */
+    if (!(uvMin.x >= 0.0 && uvMin.y >= 0.0 && uvMax.x <= 1.0 && uvMax.y <= 1.0)) {
+        return true;
+    }
+
+    int hizW     = int(cam.hizParams.x);
+    int hizH     = int(cam.hizParams.y);
+    int mipCount = int(cam.hizParams.z);
+    if (hizW <= 0 || hizH <= 0 || mipCount <= 0) {
+        return true;
+    }
+
+    vec2  rectPx = (uvMax - uvMin) * vec2(float(hizW), float(hizH));
+    float maxDim = max(rectPx.x, rectPx.y);
+    int   mip    = clamp(int(ceil(log2(max(maxDim, 1.0)))), 0, mipCount - 1);
+
+    int mipW = max(1, hizW >> mip);
+    int mipH = max(1, hizH >> mip);
+
+    /* Conservative 1-texel padding in every direction at the chosen mip level. */
+    int tx0 = clamp(int(floor(uvMin.x * float(mipW))) - 1, 0, mipW - 1);
+    int ty0 = clamp(int(floor(uvMin.y * float(mipH))) - 1, 0, mipH - 1);
+    int tx1 = clamp(int(floor(uvMax.x * float(mipW))) + 1, 0, mipW - 1);
+    int ty1 = clamp(int(floor(uvMax.y * float(mipH))) + 1, 0, mipH - 1);
+
+    /* Bound footprint to <= 4x4 texels by stepping up one mip if needed. */
+    if ((tx1 - tx0) > 3 || (ty1 - ty0) > 3) {
+        mip  = min(mip + 1, mipCount - 1);
+        mipW = max(1, hizW >> mip);
+        mipH = max(1, hizH >> mip);
+        tx0  = clamp(int(floor(uvMin.x * float(mipW))) - 1, 0, mipW - 1);
+        ty0  = clamp(int(floor(uvMin.y * float(mipH))) - 1, 0, mipH - 1);
+        tx1  = clamp(int(floor(uvMax.x * float(mipW))) + 1, 0, mipW - 1);
+        ty1  = clamp(int(floor(uvMax.y * float(mipH))) + 1, 0, mipH - 1);
+    }
+
+    float baseBias = uintBitsToFloat(cam.cullParams.z);
+
+    if (reverseZ) {
+        float hizFar = 1.0;
+        for (int y = ty0; y <= ty1; ++y) {
+            for (int x = tx0; x <= tx1; ++x) {
+                hizFar = min(hizFar, texelFetch(u_HiZ, ivec2(x, y), mip).r);
+            }
+        }
+        /* Adaptive bias in reverse-Z keeps distant culling sharp without losing conservatism. */
+        float adaptiveBias = min(baseBias, max(hizFar * 1e-3, 1e-6));
+        float boxClosestZ = clamp(maxZ, 0.0, 1.0);
+        return boxClosestZ >= (hizFar - adaptiveBias);
+    } else {
+        float hizFar = 0.0;
+        for (int y = ty0; y <= ty1; ++y) {
+            for (int x = tx0; x <= tx1; ++x) {
+                hizFar = max(hizFar, texelFetch(u_HiZ, ivec2(x, y), mip).r);
+            }
+        }
+        float boxClosestZ = clamp(minZ, 0.0, 1.0);
+        return boxClosestZ <= (hizFar + baseBias);
+    }
+}
+
+void main() {
+    uint gid = gl_GlobalInvocationID.x;
+    bool isPhase2 = (pc.phase == 1u);
+
+    uint slotIdx = 0u;
+    bool isActive = false;
+    if (pc.phase == 0u) {
+        slotIdx = gid;
+        isActive = (slotIdx < cam.cullParams.x) && (slotIdx < MAX_SECTIONS);
+    } else if (pc.phase == 2u) {
+        if (gid < cam.cullParams.x && gid < MAX_SECTIONS) {
+            slotIdx = activeSlots[gid];
+            isActive = (slotIdx < MAX_SECTIONS);
+        }
+    } else {
+        uint rCount = min(rejectedCount, MAX_SECTIONS);
+        if (gid < rCount) {
+            slotIdx = rejectedSlots[gid];
+            isActive = (slotIdx < MAX_SECTIONS);
+        }
+    }
+
+    uint bucket        = 0u;
+    uint emitCount     = 0u;
+    uint firstIndex    = 0u;
+    uint emitIdxCnt[4] = uint[4](0u, 0u, 0u, 0u);
+    int  emitVtxOff[4] = int[4](0, 0, 0, 0);
+    bool deferredToP2  = false;
+
+    if (isActive) {
+        SectionMetadata sec = sections[slotIdx];
+        uint meta = sec.metaWord;
+        uint regionSlot = meta & META_REGION_MASK;
+        uint passIdx    = (meta & META_PASS_BIT) != 0u ? 1u : 0u;
+        uint sliceMask  = (meta >> META_SLICE_SHIFT) & META_SLICE_MASK;
+        bool boundsOk   = (meta & META_BOUNDS_BIT) != 0u;
+        uint localIdx   = (meta >> META_LOCAL_SHIFT) & META_LOCAL_MASK;
+
+        if ((meta & META_ACTIVE_BIT) != 0u && sliceMask != 0u && regionSlot < MAX_REGION_SLOTS) {
+            /* 1. Sodium BFS occlusion graph + fog visibility bitmask check (O(1)). */
+            uint visWord = regionVisBits[(regionSlot << 3u) | (localIdx >> 5u)];
+            bool bfsVisible = ((visWord >> (localIdx & 31u)) & 1u) != 0u;
+
+            if (bfsVisible) {
+                bucket = (regionSlot << 1u) | passIdx;
+
+                /* Unpack conservative local tight AABB (or [-4, 20] when bounds unknown). */
+                vec3 localMin = vec3(
+                    dequantCoord(sec.qMinXY),
+                    dequantCoord(sec.qMinXY >> 16u),
+                    dequantCoord(sec.qMinZMaxX)
+                );
+                vec3 localMax = vec3(
+                    dequantCoord(sec.qMinZMaxX >> 16u),
+                    dequantCoord(sec.qMaxYZ),
+                    dequantCoord(sec.qMaxYZ >> 16u)
+                );
+
+                vec3 currOrigin = vec3(sec.sectionCoord * 16 - cam.camBlockInt.xyz) - cam.camBlockFrac.xyz;
+                vec3 aabbMin = currOrigin + localMin;
+                vec3 aabbMax = currOrigin + localMax;
+
+                /* Negative-coordinate-safe within-1-chunk guard. */
+                ivec3 camSec = (cam.camBlockInt.xyz + ivec3(floor(cam.camBlockFrac.xyz))) >> 4;
+                ivec3 secDiff = abs(sec.sectionCoord - camSec);
+                bool withinOneChunk = (secDiff.x <= 1 && secDiff.y <= 1 && secDiff.z <= 1);
+
+                /* 2. Exact 6-plane frustum test (bypassed within 1 chunk of camera). */
+                bool visible = true;
+                if (!withinOneChunk) {
+                    float fPad = cam.camBlockFrac.w;
+                    visible = testFrustum(aabbMin - vec3(fPad), aabbMax + vec3(fPad));
+                }
+
+                /* 3. Exact 6-face normal-cone test. */
+                uint visibleFacings = 0u;
+                if (visible) {
+                    visibleFacings = computeVisibleFacings(sec.sectionCoord);
+                    if ((sliceMask & visibleFacings) == 0u) {
+                        visible = false;
+                    }
+                }
+
+                /* 4. Conservative Hi-Z test:
+                 *    - Phase 1: prev-frame Hi-Z; rejected sections defer to Phase 2 queue.
+                 *    - Phase 2: current-frame opaque-only Hi-Z with currViewProj.
+                 *    - Never Hi-Z cull within 1 chunk OR when bounds are unverified. */
+                if (visible && !withinOneChunk && boundsOk) {
+                    if (!isPhase2) {
+                        if (cam.prevCamBlockInt.w != 0) {
+                            if (!testHiZ(sec.sectionCoord, localMin, localMax, aabbMin, aabbMax, false)) {
+                                visible = false;
+                                deferredToP2 = true;
+                            }
+                        }
+                    } else {
+                        if (!testHiZ(sec.sectionCoord, localMin, localMax, aabbMin, aabbMax, true)) {
+                            visible = false;
+                        }
+                    }
+                }
+
+                /* 5. In-section contiguous slice coalescing (exact Sodium shared-index layout). */
+                if (visible) {
+                    firstIndex = sec.firstIndex;
+                    int  curVertex   = sec.baseVertex;
+                    uint runVertices = 0u;
+                    bool inRun       = false;
+
+                    for (uint s = 0u; s <= 7u; ++s) {
+                        bool sliceVis = false;
+                        uint vc = 0u;
+                        if (s < 7u) {
+                            vc = getSliceVertexCount(sec, s);
+                            if (vc > 0u) {
+                                uint facing = getSliceFacing(sec, s);
+                                sliceVis = ((visibleFacings >> facing) & 1u) != 0u;
+                            }
+                        }
+
+                        if (!sliceVis) {
+                            if (inRun) {
+                                if (s < 7u && vc == 0u) {
+                                    continue;
+                                }
+                                if (emitCount < 4u) {
+                                    emitIdxCnt[emitCount] = (runVertices >> 2u) * 6u;
+                                    emitVtxOff[emitCount] = curVertex;
+                                    emitCount++;
+                                }
+                                curVertex += int(runVertices);
+                                runVertices = 0u;
+                            }
+                            curVertex += int(vc);
+                        } else {
+                            runVertices += vc;
+                        }
+                        inRun = sliceVis;
+                    }
+                }
+            }
+        }
+    }
+
+    /*
+     * 6a. Phase 1 ONLY: Subgroup-ballot compaction of prev-Hi-Z-rejected sections
+     *     into Phase2QueueBuffer + atomic dispatchX update (1 atomic per subgroup).
+     */
+    if (!isPhase2) {
+        uvec4 rejectBallot = subgroupBallot(deferredToP2);
+        uint  rejectCount  = subgroupBallotBitCount(rejectBallot);
+        if (rejectCount > 0u) {
+            uint baseSlot = 0u;
+            if (subgroupElect()) {
+                baseSlot = atomicAdd(rejectedCount, rejectCount);
+                uint endIdx = min(baseSlot + rejectCount, MAX_SECTIONS);
+                atomicMax(dispatchX, (endIdx + 31u) >> 5u);
+            }
+            baseSlot = subgroupBroadcastFirst(baseSlot);
+            if (deferredToP2) {
+                uint laneOff = subgroupBallotExclusiveBitCount(rejectBallot);
+                uint outPos  = baseSlot + laneOff;
+                if (outPos < MAX_SECTIONS) {
+                    rejectedSlots[outPos] = slotIdx;
+                }
+            }
+        }
+    }
+
+    /*
+     * 6b. Uniform-control-flow subgroup compaction into tight per-bucket indirect
+     *     slices (1 atomicAdd per distinct bucket per subgroup; bounded <= 32 iters).
+     */
+    bool pending = (emitCount > 0u);
+    uint maxTotalDraws = cam.cullParams.y;
+    for (uint iter = 0u; iter < 32u && subgroupAny(pending); ++iter) {
+        uint laneKey      = pending ? bucket : 0xFFFFFFFFu;
+        uint targetBucket = subgroupMin(laneKey);
+        bool matches      = pending && (bucket == targetBucket);
+
+        uint laneAdd    = matches ? emitCount : 0u;
+        uint laneOffset = subgroupExclusiveAdd(laneAdd);
+        uint totalEmit  = subgroupAdd(laneAdd);
+
+        uint groupBase = 0u;
+        if (subgroupElect()) {
+            groupBase = atomicAdd(drawCounts[targetBucket], totalEmit);
+        }
+        groupBase = subgroupBroadcastFirst(groupBase);
+
+        if (matches) {
+            uint bBase = bucketBaseOffset[targetBucket];
+            uint bCap  = bucketMaxDraws[targetBucket];
+            for (uint d = 0u; d < emitCount; ++d) {
+                uint localOut = groupBase + laneOffset + d;
+                uint absOut   = bBase + localOut;
+                if (localOut < bCap && absOut < maxTotalDraws) {
+                    DrawIndexedIndirectCmd cmd;
+                    cmd.indexCount    = emitIdxCnt[d];
+                    cmd.instanceCount = 1u;
+                    cmd.firstIndex    = firstIndex;
+                    cmd.vertexOffset  = emitVtxOff[d];
+                    cmd.firstInstance = 0u;
+                    indirectCmds[absOut] = cmd;
+                }
+            }
+            pending = false;
+        }
+    }
+}

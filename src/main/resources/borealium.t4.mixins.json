@@ -1,0 +1,21 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "org.aurora.borealium.mixin.t4",
+  "plugin": "org.aurora.borealium.compat.BorealiumMixinPlugin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "ArenaAggregatorMixin",
+    "CopyCommandMixin",
+    "DefragBudgetMixin",
+    "DefragmentingBufferArenaMixin",
+    "FencedMemoryRegionMixin",
+    "MappedBufferMixin",
+    "MappedStagingBufferMixin",
+    "MojangStagingBufferMixin",
+    "RenderRegionManagerMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}

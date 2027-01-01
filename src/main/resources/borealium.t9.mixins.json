@@ -1,0 +1,13 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "org.aurora.borealium.mixin.t9",
+  "plugin": "org.aurora.borealium.compat.BorealiumMixinPlugin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "ConfigLoaderFabricMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}

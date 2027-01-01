@@ -1,0 +1,18 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "org.aurora.borealium.mixin.t6",
+  "plugin": "org.aurora.borealium.compat.BorealiumMixinPlugin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "FrontendGpuDeviceAccessor",
+    "VulkanCommandEncoderAccessor",
+    "VulkanCommandEncoderMixin",
+    "VulkanDeviceMixin",
+    "LevelRendererMixin",
+    "DefaultChunkRendererMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}

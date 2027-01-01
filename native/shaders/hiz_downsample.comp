@@ -1,0 +1,61 @@
+#version 450
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform sampler2D uSrcDepth;
+layout(set = 0, binding = 1, r32f) uniform writeonly image2D uDstHiZ;
+
+layout(push_constant) uniform Push {
+    uint srcWidth;
+    uint srcHeight;
+    uint dstWidth;
+    uint dstHeight;
+    uint reverseZ;
+    uint copyOnly;
+} pc;
+
+float reduceDepth(float a, float b) {
+    return (pc.reverseZ != 0u) ? min(a, b) : max(a, b);
+}
+
+void main() {
+    uvec2 gid = gl_GlobalInvocationID.xy;
+    if (gid.x >= pc.dstWidth || gid.y >= pc.dstHeight) {
+        return;
+    }
+
+    ivec2 srcMax = ivec2(int(pc.srcWidth) - 1, int(pc.srcHeight) - 1);
+
+    if (pc.copyOnly != 0u) {
+        ivec2 sc = clamp(ivec2(gid), ivec2(0), srcMax);
+        float d = clamp(texelFetch(uSrcDepth, sc, 0).r, 0.0, 1.0);
+        imageStore(uDstHiZ, ivec2(gid), vec4(d, 0.0, 0.0, 0.0));
+        return;
+    }
+
+    /*
+     * Conservative rational-interval downsample:
+     * Output texel (gid.x, gid.y) covers normalized UV span
+     *   [gid.x / dstWidth, (gid.x + 1) / dstWidth] x [gid.y / dstHeight, (gid.y + 1) / dstHeight].
+     * Reducing every source texel intersecting that span:
+     *   x in [floor(gid.x * srcWidth / dstWidth), ceil((gid.x + 1) * srcWidth / dstWidth) - 1]
+     *   y in [floor(gid.y * srcHeight / dstHeight), ceil((gid.y + 1) * srcHeight / dstHeight) - 1]
+     * is exact for 2x even (2x2), 2x odd NPOT (3x3 along odd axes), and direct multi-scale
+     * Retina/4K mip-0 reduction (e.g. 3456x2234 -> 432x279) with zero missed far pixels.
+     */
+    int x0 = int((gid.x * pc.srcWidth) / pc.dstWidth);
+    int x1 = min(srcMax.x, int(((gid.x + 1u) * pc.srcWidth + pc.dstWidth - 1u) / pc.dstWidth) - 1);
+    int y0 = int((gid.y * pc.srcHeight) / pc.dstHeight);
+    int y1 = min(srcMax.y, int(((gid.y + 1u) * pc.srcHeight + pc.dstHeight - 1u) / pc.dstHeight) - 1);
+
+    float acc = (pc.reverseZ != 0u) ? 1.0 : 0.0;
+
+    for (int sy = y0; sy <= y1; ++sy) {
+        for (int sx = x0; sx <= x1; ++sx) {
+            float d = clamp(texelFetch(uSrcDepth, ivec2(sx, sy), 0).r, 0.0, 1.0);
+            acc = reduceDepth(acc, d);
+        }
+    }
+
+    imageStore(uDstHiZ, ivec2(gid), vec4(acc, 0.0, 0.0, 0.0));
+}

@@ -1,0 +1,26 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "org.aurora.borealium.mixin.cpuopt",
+  "plugin": "org.aurora.borealium.compat.BorealiumMixinPlugin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "BlockRendererAllocCacheMixin",
+    "FluidRendererImplAllocCacheMixin",
+    "FabricColorProvidersAllocCacheMixin",
+    "FluidRenderingImplAllocCacheMixin",
+    "LightmapCacheMixin",
+    "EntityRenderDispatcherCacheMixin",
+    "BlockEntityRenderDispatcherCacheMixin",
+    "PlayerSocialManagerCacheMixin",
+    "QuadrupedModelLimbMixin",
+    "DebugRendererFastPathMixin",
+    "ToastManagerFastPathMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  },
+  "mixinextras": {
+    "minVersion": "0.5.0"
+  }
+}

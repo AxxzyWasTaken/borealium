@@ -1,0 +1,144 @@
+plugins {
+    id 'net.fabricmc.fabric-loom' version "${loom_version}"
+    id 'java'
+}
+
+group = 'org.aurora'
+version = project.mod_version
+
+// Keep build outputs off tight /home when BOREALIUM_BUILD_DIR is provided
+def customBuildDir = System.getenv('BOREALIUM_BUILD_DIR')
+if (customBuildDir != null && !customBuildDir.isBlank()) {
+    layout.buildDirectory.set(file(customBuildDir))
+}
+
+repositories {
+    mavenCentral()
+    maven { url = 'https://maven.fabricmc.net/' }
+}
+
+sourceSets {
+    compileOnlyStub {
+        java {
+            srcDir 'src/compileOnlyStub/java'
+        }
+    }
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+
+    // Compile-only MixinSquared API stub (never packaged into Borealium's runtime JAR)
+    compileOnly sourceSets.compileOnlyStub.output
+
+    // Exact target Sodium 0.9.4+mc26.3 and Cloth Config 26.3.172 (backward-compatible with 0.9.2 / 26.3.159)
+    def sodiumRefJar = findProperty('sodiumRefJar') ?: '/tmp/borealium-ref/sodium-fabric-0.9.4+mc26.3.jar'
+    def clothConfigRefJar = findProperty('clothConfigRefJar') ?: '/tmp/borealium-ref/cloth-config-fabric-26.3.172.jar'
+    compileOnly files(sodiumRefJar)
+    compileOnly files(clothConfigRefJar)
+
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.11.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    testImplementation files(sodiumRefJar)
+    testImplementation sourceSets.compileOnlyStub.output
+}
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(25)
+    }
+    withSourcesJar()
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 25
+}
+
+tasks.withType(Test).configureEach {
+    useJUnitPlatform()
+}
+
+def nativeOut = layout.buildDirectory.dir('natives')
+def nativeTarget = findProperty('nativeTarget') ?: 'x86_64-linux-gnu'
+def bundleUniversalNatives = (findProperty('bundleUniversalNatives') ?: 'false').toString().toBoolean()
+def isArm64 = nativeTarget.toString().startsWith('aarch64')
+def archDir = isArm64 ? 'linux-arm64' : 'linux-x64'
+
+def hasCcache = {
+    try {
+        def p = new ProcessBuilder('sh', '-c', 'command -v ccache >/dev/null 2>&1').start()
+        return p.waitFor() == 0
+    } catch (Exception ignored) {
+        return false
+    }
+}()
+
+def compileNativeForTarget = { boolean targetArm64 ->
+    def srcDir = file('native/src')
+    def incDir = file('native/include')
+    def outArchDir = targetArm64 ? 'linux-arm64' : 'linux-x64'
+    def outSo = nativeOut.get().file("natives/${outArchDir}/libborealium_native.so").asFile
+    outSo.parentFile.mkdirs()
+    def objDir = layout.buildDirectory.dir("native-obj/${outArchDir}").get().asFile
+    objDir.mkdirs()
+    def cFiles = fileTree(dir: srcDir, include: '*.c').files.sort { it.name }
+    if (cFiles.isEmpty()) {
+        return
+    }
+    def javaHome = System.getProperty('java.home')
+    def cc = targetArm64 ? 'aarch64-linux-gnu-gcc' : 'gcc'
+    def archFlags = targetArm64 ? ['-march=armv8.4-a+dotprod+fp16', '-mtune=cortex-a76'] : ['-march=x86-64-v3']
+    def objFiles = []
+    cFiles.each { File cFile ->
+        def objFile = new File(objDir, cFile.name.replaceAll(/\.c$/, '.o'))
+        objFiles << objFile.absolutePath
+        def ccPrefix = hasCcache ? ['ccache', cc] : [cc]
+        def compileCmd = (ccPrefix + ['-O3', '-fPIC', '-c', '-Wall', '-Wextra', '-Wno-unused-parameter',
+                '-Werror=unused-variable', '-Werror=unused-but-set-variable', '-std=c11',
+                "-I${incDir.absolutePath}", "-I${javaHome}/include", "-I${javaHome}/include/linux"] +
+                archFlags + [cFile.absolutePath, '-o', objFile.absolutePath]).collect { it.toString() }
+        def compileProc = new ProcessBuilder(compileCmd).inheritIO().start()
+        if (compileProc.waitFor() != 0) {
+            throw new GradleException("Native compile failed: ${compileCmd.join(' ')}")
+        }
+    }
+    def linkCmd = ([cc, '-shared', '-fPIC'] + objFiles + ['-lpthread', '-lm', '-o', outSo.absolutePath]).collect { it.toString() }
+    def linkProc = new ProcessBuilder(linkCmd).inheritIO().start()
+    if (linkProc.waitFor() != 0) {
+        throw new GradleException("Native link failed: ${linkCmd.join(' ')}")
+    }
+}
+
+tasks.register('compileNative') {
+    def srcDir = file('native/src')
+    def incDir = file('native/include')
+    inputs.dir srcDir
+    inputs.dir incDir
+    inputs.property 'bundleUniversalNatives', bundleUniversalNatives
+    inputs.property 'nativeTarget', nativeTarget.toString()
+    outputs.dir nativeOut
+    doLast {
+        if (bundleUniversalNatives) {
+            compileNativeForTarget(false)
+            compileNativeForTarget(true)
+        } else {
+            compileNativeForTarget(isArm64)
+        }
+    }
+}
+
+processResources {
+    dependsOn 'compileNative'
+    from(nativeOut)
+    inputs.property 'version', project.version
+    filesMatching('fabric.mod.json') {
+        expand 'version': project.version
+    }
+}
+
+jar {
+    from('LICENSE')
+}
