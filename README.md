@@ -24,7 +24,7 @@ Runs on top of [Sodium](https://github.com/CaffeineMC/sodium). Same picture, far
 
 ---
 
-On an M4 Max running Linux at native Retina resolution, a scripted sprint, jump and camera-sweep route went from **1,770 to 2,260 FPS** with Borealium and a newer Mesa driver. The output is visually identical.
+On an M4 Max running Linux at native Retina resolution, a scripted sprint, jump and camera-sweep route went from **1,770 to 3,282 FPS** with Borealium and a newer Mesa driver. The output is visually identical.
 
 - **No visual trade-offs by default.** The `Balanced` preset keeps your render distance, particles and leaf quality as they are.
 - **Made for modpacks.** Borealium detects mods that do the same job and turns off its own version of that feature.
