@@ -2,6 +2,7 @@ package org.aurora.borealium.config;
 
 import org.aurora.borealium.api.BorealiumMetrics;
 import org.aurora.borealium.compat.ModCompatMatrix;
+import org.aurora.borealium.compat.PolydiumCoexistPolicy;
 import org.aurora.borealium.ui.BorealiumConfigScreenFactory;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -17,6 +18,7 @@ class ModCompatMatrixTest {
     @AfterEach
     void cleanup() {
         ModCompatMatrix.setInstanceForTesting(null);
+        PolydiumCoexistPolicy.resetForTesting();
         BorealiumMetrics.INSTANCE.setIrisShaderPackActive(false);
     }
 
@@ -179,5 +181,43 @@ class ModCompatMatrixTest {
 
         assertFalse(BorealiumConfigScreenFactory.isAvailable());
         assertNull(BorealiumConfigScreenFactory.create(null));
+    }
+
+    @Test
+    void polydiumPolicyBooleansUseConstructorCacheWhenNoTestOverridesAreActive() {
+        PolydiumCoexistPolicy.resetForTesting();
+        assertFalse(PolydiumCoexistPolicy.hasTestOverrides());
+
+        ModCompatMatrix audited = ModCompatMatrix.detect(
+                fakeProbe(Map.of(
+                        "sodium", "0.9.4+mc26.3",
+                        "polydium", PolydiumCoexistPolicy.AUDITED_POLYDIUM_VERSION + "+26.3",
+                        "mixinsquared", "0.3.7"
+                )),
+                () -> false
+        );
+        ModCompatMatrix.setInstanceForTesting(audited);
+
+        assertTrue(audited.isPolydiumAdditiveCoexistActive());
+        assertTrue(audited.isPolydiumVulkanTakeoverActive());
+        assertFalse(audited.isPolydiumLegacyVulkanActive());
+        assertFalse(audited.isPolydiumOcclusionTakeoverActive());
+        assertTrue(audited.isPolydiumSpirvCacheCancelled());
+        assertTrue(audited.isPolydiumParticleTakeoverActive());
+        assertFalse(ModCompatMatrix.isPolydiumLegacyVulkanActiveSafe());
+        assertFalse(ModCompatMatrix.shouldDeferRenderPearlVulkanHooks());
+
+        // Dynamic test override still takes effect when explicitly installed in tests
+        PolydiumCoexistPolicy.setTakeoverOverrideForTesting(false);
+        assertTrue(PolydiumCoexistPolicy.hasTestOverrides());
+        assertFalse(audited.isPolydiumVulkanTakeoverActive());
+        assertTrue(audited.isPolydiumLegacyVulkanActive());
+        assertTrue(ModCompatMatrix.isPolydiumLegacyVulkanActiveSafe());
+
+        // Clearing overrides returns to constructor-cached fast path
+        PolydiumCoexistPolicy.setTakeoverOverrideForTesting(null);
+        assertFalse(PolydiumCoexistPolicy.hasTestOverrides());
+        assertTrue(audited.isPolydiumVulkanTakeoverActive());
+        assertFalse(audited.isPolydiumLegacyVulkanActive());
     }
 }

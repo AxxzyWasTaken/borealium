@@ -220,6 +220,7 @@ public final class PolydiumCoexistPolicy {
     private static volatile StartupFlags startupFlagsOverrideForTesting;
     private static volatile Boolean nativeAvailableOverrideForTesting;
     private static volatile Function<String, Optional<String>> modVersionOverrideForTesting;
+    private static volatile boolean testOverridesActive = false;
 
     private PolydiumCoexistPolicy() {}
 
@@ -755,32 +756,58 @@ public final class PolydiumCoexistPolicy {
 
     // --- Test hooks ---
 
+    /**
+     * Returns {@code true} iff any {@code set*ForTesting} override is currently installed.
+     * Production runs keep this {@code false} permanently so {@link ModCompatMatrix} returns
+     * constructor-cached {@code final boolean} fields with zero allocations.
+     */
+    public static boolean hasTestOverrides() {
+        return testOverridesActive;
+    }
+
+    private static void updateTestOverridesFlag() {
+        testOverridesActive = takeoverOverrideForTesting != null
+                || additiveOverrideForTesting != null
+                || occlusionTakeoverOverrideForTesting != null
+                || forceVersionOverrideForTesting != null
+                || startupFlagsOverrideForTesting != null
+                || nativeAvailableOverrideForTesting != null
+                || modVersionOverrideForTesting != null;
+    }
+
     public static void setTakeoverOverrideForTesting(Boolean enabled) {
         takeoverOverrideForTesting = enabled;
+        updateTestOverridesFlag();
     }
 
     public static void setAdditiveCoexistOverrideForTesting(Boolean enabled) {
         additiveOverrideForTesting = enabled;
+        updateTestOverridesFlag();
     }
 
     public static void setOcclusionTakeoverOverrideForTesting(Boolean enabled) {
         occlusionTakeoverOverrideForTesting = enabled;
+        updateTestOverridesFlag();
     }
 
     public static void setForceVersionOverrideForTesting(Boolean force) {
         forceVersionOverrideForTesting = force;
+        updateTestOverridesFlag();
     }
 
     public static void setStartupFlagsForTesting(StartupFlags flags) {
         startupFlagsOverrideForTesting = flags;
+        updateTestOverridesFlag();
     }
 
     public static void setNativeAvailableOverrideForTesting(Boolean available) {
         nativeAvailableOverrideForTesting = available;
+        updateTestOverridesFlag();
     }
 
     public static void setModVersionOverrideForTesting(Function<String, Optional<String>> lookup) {
         modVersionOverrideForTesting = lookup;
+        updateTestOverridesFlag();
     }
 
     public static void resetForTesting() {
@@ -791,6 +818,7 @@ public final class PolydiumCoexistPolicy {
         startupFlagsOverrideForTesting = null;
         nativeAvailableOverrideForTesting = null;
         modVersionOverrideForTesting = null;
+        testOverridesActive = false;
         cachedStartupFlags = null;
         cachedNativeAvailable = null;
         CANCELLER_REGISTERED.set(false);

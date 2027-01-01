@@ -70,13 +70,31 @@ public final class VulkanFastPathConfig {
     public static volatile boolean runtimeCmdStreamFallback = false;
     private static final AtomicBoolean CMD_STREAM_FALLBACK_LOGGED = new AtomicBoolean(false);
 
+    /** System property to explicitly enable or disable Vulkan render-pass debug group labels. */
+    public static final String SYSPROP_DEBUG_LABELS = "borealium.debugLabels";
+
+    /** System property escape hatch forcing non-critical Panama FFM command-stream downcalls. */
+    public static final String SYSPROP_FORCE_NON_CRITICAL_CMD_STREAM = "borealium.forceNonCriticalCmdStream";
+
     /**
-     * Set to {@code true} when Vulkan validation layers or {@code VK_EXT_debug_utils} /
-     * {@code VK_EXT_debug_report} callbacks are active on the logical device's instance.
-     * Forces normal (non-critical) Panama FFM downcalls so native-to-Java debug callbacks
-     * never fire inside {@code Linker.Option.critical(false)}.
+     * Set to {@code true} when Vulkan validation layers, {@code VK_EXT_debug_report}, high-verbosity
+     * debug messenger callbacks (WARNING/INFO/VERBOSE), or an unknown enabled {@code VulkanDebug}
+     * implementation are active on the logical device's instance. Forces normal (non-critical)
+     * Panama FFM downcalls so native-to-Java debug callbacks never fire inside
+     * {@code Linker.Option.critical(false)}. Bare {@code VK_EXT_debug_utils} label setups leave this
+     * {@code false}.
      */
     public static volatile boolean vulkanDebugCallbackActive = false;
+
+    /**
+     * Set to {@code true} when per-draw-group Vulkan debug labels ({@code pushDebugGroup} /
+     * {@code popDebugGroup}) should flush the native command stream and emit
+     * {@code vkCmdBeginDebugUtilsLabelEXT} / {@code vkCmdEndDebugUtilsLabelEXT} (active when
+     * validation layers, RenderDoc/capture tools, or {@code -Dborealium.debugLabels=true} are
+     * active; {@code false} during normal gameplay so debug-group calls perform zero flushes and
+     * zero JNI/UTF-8 stack work).
+     */
+    public static volatile boolean vulkanDebugLabelsActive = false;
 
     /**
      * Diagnostic counter collection switch. Defaults to {@code false} so hot Vulkan paths
@@ -237,6 +255,10 @@ public final class VulkanFastPathConfig {
         return vulkanDebugCallbackActive;
     }
 
+    public static boolean isVulkanDebugLabelsActive() {
+        return vulkanDebugLabelsActive;
+    }
+
     public static void triggerRuntimeBarrierFallback(String reason) {
         runtimeBarrierFallback = true;
         if (FALLBACK_LOGGED.compareAndSet(false, true)) {
@@ -292,6 +314,7 @@ public final class VulkanFastPathConfig {
         runtimeCmdStreamFallback = false;
         CMD_STREAM_FALLBACK_LOGGED.set(false);
         vulkanDebugCallbackActive = false;
+        vulkanDebugLabelsActive = false;
     }
 
     public static void disableAll() {

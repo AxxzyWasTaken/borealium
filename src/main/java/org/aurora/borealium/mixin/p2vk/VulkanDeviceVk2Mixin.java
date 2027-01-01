@@ -13,6 +13,7 @@ import org.aurora.borealium.vk2.DirectUmaUploads;
 import org.aurora.borealium.vk2.HoneykrispGpuDetector;
 import org.aurora.borealium.vk2.TexelBufferViewCache;
 import org.aurora.borealium.vk2.TileLocalOitRuntime;
+import org.aurora.borealium.vk2.VulkanDebugPolicy;
 import org.aurora.borealium.vk2.VulkanDeviceVk2Access;
 import org.aurora.borealium.vk2.VulkanFastPathConfig;
 import org.aurora.borealium.vk2.VulkanQueueSync;
@@ -92,17 +93,9 @@ public abstract class VulkanDeviceVk2Mixin implements VulkanDeviceVk2Access {
             this.vk2$meshShaderEnabled = HoneykrispGpuDetector.hasMeshShaderExtension(
                     this.deviceInfo.underlyingExtensions());
         }
-        boolean debugCallbacks = false;
-        if (instance != null) {
-            if (instance.debug() != null && instance.debug().enabled()) {
-                debugCallbacks = true;
-            } else if (instance.getEnabledExtensions() != null
-                    && (instance.getEnabledExtensions().contains("VK_EXT_debug_utils")
-                        || instance.getEnabledExtensions().contains("VK_EXT_debug_report"))) {
-                debugCallbacks = true;
-            }
-        }
-        VulkanFastPathConfig.vulkanDebugCallbackActive = debugCallbacks;
+        VulkanDebugPolicy.Result debugPolicy = VulkanDebugPolicy.inspect(instance, physicalDevice);
+        VulkanFastPathConfig.vulkanDebugCallbackActive = debugPolicy.debugCallbackActive();
+        VulkanFastPathConfig.vulkanDebugLabelsActive = debugPolicy.debugLabelsActive();
         this.vk2$bufferViewCache = new TexelBufferViewCache();
         TileLocalOitCaps.onVulkanDeviceInitialized(vkDevice, physicalDevice, features);
         this.vk2$tileLocalOitRuntime = new TileLocalOitRuntime((VulkanDevice) (Object) this);

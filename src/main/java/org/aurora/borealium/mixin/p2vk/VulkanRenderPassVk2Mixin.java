@@ -9,6 +9,7 @@ import com.mojang.renderpearl.api.pipeline.IndexType;
 import com.mojang.renderpearl.api.pipeline.UniformType;
 import com.mojang.renderpearl.backend.vulkan.Destroyable;
 import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
+import com.mojang.renderpearl.backend.vulkan.VulkanDebug;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import com.mojang.renderpearl.backend.vulkan.VulkanGpuBuffer;
 import com.mojang.renderpearl.backend.vulkan.VulkanGpuTextureView;
@@ -58,6 +59,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
 import java.util.List;
+import java.util.function.Supplier;
 
 /**
  * Enhances {@code VulkanRenderPass}:
@@ -803,8 +805,6 @@ public abstract class VulkanRenderPassVk2Mixin
             method = {
                     "multiDraw(Ljava/nio/IntBuffer;Ljava/nio/IntBuffer;I)V",
                     "multiDrawIndexed(Lorg/lwjgl/PointerBuffer;Ljava/nio/IntBuffer;Ljava/nio/IntBuffer;I)V",
-                    "pushDebugGroup",
-                    "popDebugGroup",
                     "writeTimestamp"
             },
             at = @At("HEAD"),
@@ -812,6 +812,45 @@ public abstract class VulkanRenderPassVk2Mixin
     )
     private void borealium$flushStreamBeforeUnstreamedPassCommand(CallbackInfo ci) {
         vk2$flushStream();
+    }
+
+    @WrapOperation(
+            method = "pushDebugGroup",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lcom/mojang/renderpearl/backend/vulkan/VulkanDebug;beginDebugGroup(Lorg/lwjgl/vulkan/VkCommandBuffer;Ljava/util/function/Supplier;)V"
+            ),
+            require = 1
+    )
+    private void borealium$gateBeginDebugGroup(
+            VulkanDebug debug,
+            VkCommandBuffer cb,
+            Supplier<String> label,
+            Operation<Void> original) {
+        if (!VulkanFastPathConfig.isVulkanDebugLabelsActive()) {
+            return;
+        }
+        vk2$flushStream();
+        original.call(debug, cb, label);
+    }
+
+    @WrapOperation(
+            method = "popDebugGroup",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lcom/mojang/renderpearl/backend/vulkan/VulkanDebug;endDebugGroup(Lorg/lwjgl/vulkan/VkCommandBuffer;)V"
+            ),
+            require = 1
+    )
+    private void borealium$gateEndDebugGroup(
+            VulkanDebug debug,
+            VkCommandBuffer cb,
+            Operation<Void> original) {
+        if (!VulkanFastPathConfig.isVulkanDebugLabelsActive()) {
+            return;
+        }
+        vk2$flushStream();
+        original.call(debug, cb);
     }
 
     @Inject(method = "setVertexBuffer", at = @At("HEAD"), require = 0)
@@ -1105,7 +1144,9 @@ public abstract class VulkanRenderPassVk2Mixin
                         || (this.anyDescriptorDirty && vk2$detectForbiddenSelfSampleAndAbort()))) {
             return false;
         }
-        this.pushDescriptors();
+        if (this.anyDescriptorDirty) {
+            this.pushDescriptors();
+        }
         return !this.vk2$closedResourceSkipDraw
                 && !this.vk2$directVariantMissing
                 && (!this.vk2$tileLocalOitMode || !this.vk2$tileLocalOitPipelineMissing);

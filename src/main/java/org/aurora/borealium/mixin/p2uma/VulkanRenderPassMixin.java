@@ -104,7 +104,7 @@ public abstract class VulkanRenderPassMixin implements RenderPassInvalidationBri
     protected ReferenceList<Object> uniforms;
 
     @Unique
-    private final RenderPassStateTracker borealium$tracker = new RenderPassStateTracker();
+    private RenderPassStateTracker borealium$tracker;
 
     @Unique
     private boolean borealium$externalInvalidation;
@@ -131,13 +131,38 @@ public abstract class VulkanRenderPassMixin implements RenderPassInvalidationBri
             Supplier<String> label,
             CallbackInfo ci
     ) {
+        RenderPassStateTracker tracker = this.encoder instanceof VulkanCommandEncoderVk2Access access
+                ? access.vk2$borrowStateTracker()
+                : new RenderPassStateTracker();
+        this.borealium$tracker = tracker;
         if (area != null) {
-            borealium$tracker.beginPass(area.x(), area.y(), area.width(), area.height());
+            tracker.beginPass(area.x(), area.y(), area.width(), area.height());
         } else {
-            borealium$tracker.beginPass(0, 0, width, height);
+            tracker.beginPass(0, 0, width, height);
         }
         borealium$externalInvalidation = false;
         borealium$disabledDirty = false;
+    }
+
+    @Unique
+    private RenderPassStateTracker borealium$tracker() {
+        RenderPassStateTracker tracker = this.borealium$tracker;
+        if (tracker == null) {
+            tracker = new RenderPassStateTracker();
+            this.borealium$tracker = tracker;
+        }
+        return tracker;
+    }
+
+    @Override
+    public void borealium$releaseStateTracker() {
+        RenderPassStateTracker tracker = this.borealium$tracker;
+        if (tracker != null) {
+            this.borealium$tracker = null;
+            if (this.encoder instanceof VulkanCommandEncoderVk2Access access) {
+                access.vk2$releaseStateTracker(tracker);
+            }
+        }
     }
 
     @Unique
@@ -178,14 +203,14 @@ public abstract class VulkanRenderPassMixin implements RenderPassInvalidationBri
     @Override
     public void borealium$invalidateTrackedState() {
         borealium$flushCommandStream();
-        borealium$tracker.invalidateAll();
+        borealium$tracker().invalidateAll();
         borealium$externalInvalidation = true;
         borealium$invalidationEpoch++;
     }
 
     @Override
     public void borealium$markDescriptorsPushed() {
-        borealium$tracker.markDescriptorsPushed();
+        borealium$tracker().markDescriptorsPushed();
     }
 
     @Inject(method = "setPipeline(Lcom/mojang/renderpearl/backend/api/BackendRenderPipeline;)V", at = @At("HEAD"), cancellable = true)
@@ -207,7 +232,7 @@ public abstract class VulkanRenderPassMixin implements RenderPassInvalidationBri
             if (vkHandle == 0L) {
                 // Never elide when the 2-attachment tile-local pipeline variant is missing;
                 // let vanilla setPipeline -> VulkanRenderPassVk2Mixin cleanly abort tile-local OIT.
-                borealium$tracker.invalidateDescriptors();
+                borealium$tracker().invalidateDescriptors();
                 return;
             }
         } else {
@@ -215,14 +240,15 @@ public abstract class VulkanRenderPassMixin implements RenderPassInvalidationBri
         }
         long layout = vkPipe.pipelineLayout();
         boolean samePipelineObj = (this.pipeline == vkPipe);
-        boolean needsBind = borealium$tracker.shouldBindPipeline(vkHandle, layout);
+        RenderPassStateTracker tracker = borealium$tracker();
+        boolean needsBind = tracker.shouldBindPipeline(vkHandle, layout);
         if (!borealium$externalInvalidation && samePipelineObj && !needsBind) {
             ci.cancel();
             return;
         }
         if (!samePipelineObj) {
             // Vanilla setPipeline clears this.uniforms; ensure descriptor tracker stays synchronized.
-            borealium$tracker.invalidateDescriptors();
+            tracker.invalidateDescriptors();
         }
         // Keep borealium$externalInvalidation set until pushDescriptors() completes cleanly
         // so VB/IB/scissor/descriptor setters cannot elide against stale external CB state.
@@ -235,8 +261,9 @@ public abstract class VulkanRenderPassMixin implements RenderPassInvalidationBri
             return;
         }
         borealium$syncDisabledTransition();
+        RenderPassStateTracker tracker = borealium$tracker();
         if (this.pipeline == null || value == null || borealium$externalInvalidation) {
-            borealium$tracker.invalidateDescriptors();
+            tracker.invalidateDescriptors();
             return;
         }
         List<BindGroupLayout.UniformDescription> descList = this.pipeline.uniforms();
@@ -250,19 +277,19 @@ public abstract class VulkanRenderPassMixin implements RenderPassInvalidationBri
             long bufHandle = DirectUmaUploads.resolveVkBuffer(vkBuf);
             long bufOffset = DirectUmaUploads.resolveOffset(vkBuf, slice.offset());
             DirectUmaUploads.markBound(vkBuf, borealium$currentSubmitIndex());
-            changed = borealium$tracker.updateBufferBinding(index, bufHandle, bufOffset, slice.length());
+            changed = tracker.updateBufferBinding(index, bufHandle, bufOffset, slice.length());
         } else if (type == UniformType.COMBINED_IMAGE_SAMPLER && value instanceof TextureViewAndSampler tvs
                 && tvs.view() instanceof VulkanGpuTextureView vkView
                 && tvs.sampler() instanceof VulkanGpuSampler vkSampler) {
-            changed = borealium$tracker.updateSamplerBinding(index, vkView.vkImageView(), vkSampler.vkSampler());
+            changed = tracker.updateSamplerBinding(index, vkView.vkImageView(), vkSampler.vkSampler());
         } else if (type == UniformType.TEXEL_BUFFER && value instanceof GpuBufferSlice slice
                 && slice.buffer() instanceof VulkanGpuBuffer vkBuf) {
             long bufHandle = DirectUmaUploads.resolveVkBuffer(vkBuf);
             long bufOffset = DirectUmaUploads.resolveOffset(vkBuf, slice.offset());
             DirectUmaUploads.markBound(vkBuf, borealium$currentSubmitIndex());
-            changed = borealium$tracker.updateTexelBinding(index, bufHandle, bufOffset, slice.length());
+            changed = tracker.updateTexelBinding(index, bufHandle, bufOffset, slice.length());
         } else {
-            borealium$tracker.invalidateDescriptors();
+            tracker.invalidateDescriptors();
             return;
         }
 
@@ -279,10 +306,11 @@ public abstract class VulkanRenderPassMixin implements RenderPassInvalidationBri
             return;
         }
         borealium$syncDisabledTransition();
-        if (!borealium$externalInvalidation && !borealium$tracker.shouldSetScissor(x, y, width, height)) {
+        RenderPassStateTracker tracker = borealium$tracker();
+        if (!borealium$externalInvalidation && !tracker.shouldSetScissor(x, y, width, height)) {
             ci.cancel();
         } else if (borealium$externalInvalidation) {
-            borealium$tracker.shouldSetScissor(x, y, width, height);
+            tracker.shouldSetScissor(x, y, width, height);
         }
     }
 
@@ -302,10 +330,11 @@ public abstract class VulkanRenderPassMixin implements RenderPassInvalidationBri
         long handle = DirectUmaUploads.resolveVkBuffer(vkBuf);
         long offset = DirectUmaUploads.resolveOffset(vkBuf, slice.offset());
         DirectUmaUploads.markBound(vkBuf, borealium$currentSubmitIndex());
-        if (!borealium$externalInvalidation && !borealium$tracker.shouldBindVertexBuffer(slot, handle, offset)) {
+        RenderPassStateTracker tracker = borealium$tracker();
+        if (!borealium$externalInvalidation && !tracker.shouldBindVertexBuffer(slot, handle, offset)) {
             ci.cancel();
         } else if (borealium$externalInvalidation) {
-            borealium$tracker.shouldBindVertexBuffer(slot, handle, offset);
+            tracker.shouldBindVertexBuffer(slot, handle, offset);
         }
     }
 
@@ -327,11 +356,12 @@ public abstract class VulkanRenderPassMixin implements RenderPassInvalidationBri
         long handle = DirectUmaUploads.resolveVkBuffer(vkBuf);
         DirectUmaUploads.markBound(vkBuf, borealium$currentSubmitIndex());
         boolean hasDirectRing = DirectUmaUploads.hasActiveRing(vkBuf);
+        RenderPassStateTracker tracker = borealium$tracker();
         if (!borealium$externalInvalidation && !hasDirectRing
-                && !borealium$tracker.shouldBindIndexBuffer(handle, vkType)) {
+                && !tracker.shouldBindIndexBuffer(handle, vkType)) {
             ci.cancel();
         } else {
-            borealium$tracker.shouldBindIndexBuffer(handle, vkType);
+            tracker.shouldBindIndexBuffer(handle, vkType);
         }
     }
 
@@ -376,20 +406,21 @@ public abstract class VulkanRenderPassMixin implements RenderPassInvalidationBri
                 vkHandle = this.hasDepth ? this.pipeline.withDepthPipeline() : this.pipeline.withoutDepthPipeline();
             }
             VK12.vkCmdBindPipeline(this.commandBuffer, VK10.VK_PIPELINE_BIND_POINT_GRAPHICS, vkHandle);
-            borealium$tracker.shouldBindPipeline(vkHandle, this.pipeline.pipelineLayout());
+            borealium$tracker().shouldBindPipeline(vkHandle, this.pipeline.pipelineLayout());
             // Fall through to vanilla pushDescriptors() so every binding (including sgvulkanite texel caches) is pushed.
             return;
         }
 
+        RenderPassStateTracker tracker = borealium$tracker();
         List<BindGroupLayout.UniformDescription> descList = this.pipeline.uniforms();
         int count = descList.size();
         if (count == 0) {
             this.anyDescriptorDirty = false;
-            borealium$tracker.markDescriptorsPushed();
+            tracker.markDescriptorsPushed();
             ci.cancel();
             return;
         }
-        if (!borealium$tracker.hasDirtyDescriptors(count)) {
+        if (!tracker.hasDirtyDescriptors(count)) {
             this.anyDescriptorDirty = false;
             ci.cancel();
             return;
@@ -397,12 +428,12 @@ public abstract class VulkanRenderPassMixin implements RenderPassInvalidationBri
         // If >64 bindings, or a TEXEL_BUFFER binding is dirty while fast texel push descriptors
         // are disabled (or sgvulkanite owns the view cache), let vanilla pushDescriptors() run.
         if (count > RenderPassStateTracker.MAX_TRACKED_BINDINGS
-                || (borealium$tracker.hasDirtyTexelDescriptors(count)
+                || (tracker.hasDirtyTexelDescriptors(count)
                         && !VulkanFastPathConfig.isFastPushTexelBuffersEnabled())) {
             return;
         }
 
-        long dirtyMask = borealium$tracker.dirtyBindingMask(count);
+        long dirtyMask = tracker.dirtyBindingMask(count);
         int dirtyCount = Long.bitCount(dirtyMask);
 
         // Zero-allocation native command-stream fast path: encodes non-texel push descriptors
@@ -486,7 +517,7 @@ public abstract class VulkanRenderPassMixin implements RenderPassInvalidationBri
                 if (valid && writeIdx == dirtyCount) {
                     stream.commitPushDescriptorSet(pktOff, dirtyCount);
                     this.anyDescriptorDirty = false;
-                    borealium$tracker.markDescriptorsPushed();
+                    tracker.markDescriptorsPushed();
                     ci.cancel();
                     return;
                 }
@@ -564,7 +595,7 @@ public abstract class VulkanRenderPassMixin implements RenderPassInvalidationBri
             );
         }
         this.anyDescriptorDirty = false;
-        borealium$tracker.markDescriptorsPushed();
+        tracker.markDescriptorsPushed();
         ci.cancel();
     }
 
@@ -622,7 +653,7 @@ public abstract class VulkanRenderPassMixin implements RenderPassInvalidationBri
     @Inject(method = "pushDescriptors()V", at = @At("RETURN"))
     private void borealium$afterVanillaPushDescriptors(CallbackInfo ci) {
         if (!this.anyDescriptorDirty) {
-            borealium$tracker.markDescriptorsPushed();
+            borealium$tracker().markDescriptorsPushed();
             borealium$externalInvalidation = false;
         }
     }

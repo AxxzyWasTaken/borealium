@@ -14,4 +14,7 @@ public interface RenderPassInvalidationBridge {
 
     default void borealium$markDescriptorsPushed() {
     }
+
+    default void borealium$releaseStateTracker() {
+    }
 }

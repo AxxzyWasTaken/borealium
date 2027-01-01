@@ -49,6 +49,38 @@ public final class RenderPassStateTracker {
     private long elidedDescriptorPushes;
 
     /**
+     * Resets all tracked state, backing arrays, and elision counters to exact fresh-constructed
+     * values with zero allocations so a pooled instance can be safely reused across consecutive
+     * render passes.
+     */
+    public void reset() {
+        this.boundPipeline = 0L;
+        this.boundPipelineLayout = 0L;
+        Arrays.fill(this.boundVertexBuffers, 0L);
+        Arrays.fill(this.boundVertexOffsets, 0L);
+        this.boundIndexBuffer = 0L;
+        this.boundIndexType = -1;
+        this.scissorValid = false;
+        this.scissorX = 0;
+        this.scissorY = 0;
+        this.scissorW = 0;
+        this.scissorH = 0;
+        Arrays.fill(this.descKind, DESC_UNSET);
+        Arrays.fill(this.descA, 0L);
+        Arrays.fill(this.descB, 0L);
+        Arrays.fill(this.descC, 0L);
+        this.dirtyBindingMask = 0L;
+        this.texelDirtyMask = 0L;
+        this.overflowDirty = false;
+        this.elidedPipelineBinds = 0L;
+        this.elidedVertexBinds = 0L;
+        this.elidedIndexBinds = 0L;
+        this.elidedScissorSets = 0L;
+        this.elidedDescriptorUpdates = 0L;
+        this.elidedDescriptorPushes = 0L;
+    }
+
+    /**
      * Initializes tracker state at render pass begin, matching Vulkan's initial scissor = renderArea.
      */
     public void beginPass(int areaX, int areaY, int areaW, int areaH) {
@@ -266,4 +298,50 @@ public final class RenderPassStateTracker {
     public long elidedScissorSets() { return elidedScissorSets; }
     public long elidedDescriptorUpdates() { return elidedDescriptorUpdates; }
     public long elidedDescriptorPushes() { return elidedDescriptorPushes; }
+
+    /**
+     * Single-slot per-encoder pool eliminating per-render-pass {@link RenderPassStateTracker}
+     * allocations (~2 KiB each) on the steady-state render thread while safely falling back to
+     * fresh allocation if an unexpected nested or overlapping pass occurs while the slot is in use.
+     */
+    public static final class SingleSlotPool {
+        private final RenderPassStateTracker pooled = new RenderPassStateTracker();
+        private boolean inUse = false;
+
+        /**
+         * Borrows the pooled tracker when idle, or allocates a fresh fallback tracker if a pass is
+         * already holding the pooled slot.
+         */
+        public RenderPassStateTracker borrow() {
+            if (!this.inUse) {
+                this.inUse = true;
+                return this.pooled;
+            }
+            return new RenderPassStateTracker();
+        }
+
+        /**
+         * Returns a previously borrowed tracker. Only the pooled instance resets and unlocks the
+         * slot; {@code null} or nested fallback instances are safely ignored.
+         */
+        public void release(RenderPassStateTracker tracker) {
+            if (tracker == this.pooled) {
+                this.pooled.reset();
+                this.inUse = false;
+            }
+        }
+
+        /**
+         * Resets the pooled slot when the owning encoder confirms no render pass is currently open
+         * (e.g. frame/encoder tracker reset after an unexpected pass-creation failure).
+         */
+        public void forceReset() {
+            this.pooled.reset();
+            this.inUse = false;
+        }
+
+        public boolean isInUse() {
+            return this.inUse;
+        }
+    }
 }

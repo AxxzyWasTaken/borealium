@@ -27,6 +27,8 @@ import org.aurora.borealium.gpudriven.GpuDrivenTerrainController;
 import org.aurora.borealium.renderopt.TileLocalOitCaps;
 import org.aurora.borealium.renderopt.TileLocalOitMapping;
 import org.aurora.borealium.telemetry.BenchTelemetry;
+import org.aurora.borealium.uma2.RenderPassInvalidationBridge;
+import org.aurora.borealium.uma2.RenderPassStateTracker;
 import org.aurora.borealium.vk2.AttachmentLayoutTracker;
 import org.aurora.borealium.vk2.CommandBufferStateCache;
 import org.aurora.borealium.vk2.DeferredClearTracker;
@@ -195,6 +197,10 @@ public abstract class VulkanCommandEncoderVk2Mixin implements VulkanCommandEncod
 
     @Unique
     private final CommandBufferStateCache vk2$stateCache = new CommandBufferStateCache();
+
+    @Unique
+    private final RenderPassStateTracker.SingleSlotPool vk2$stateTrackerPool =
+            new RenderPassStateTracker.SingleSlotPool();
 
     // Per-createRenderPass transient fusion, layout-promotion & override payloads
     @Unique
@@ -1189,7 +1195,18 @@ public abstract class VulkanCommandEncoderVk2Mixin implements VulkanCommandEncod
         this.vk2$deferredClears.clearOverrides();
         this.vk2$barriers.reset();
         this.vk2$stateCache.invalidateAll();
+        this.vk2$stateTrackerPool.forceReset();
         this.vk2$afterSwapchainBlitFlush = false;
+    }
+
+    @Override
+    public RenderPassStateTracker vk2$borrowStateTracker() {
+        return this.vk2$stateTrackerPool.borrow();
+    }
+
+    @Override
+    public void vk2$releaseStateTracker(RenderPassStateTracker tracker) {
+        this.vk2$stateTrackerPool.release(tracker);
     }
 
     @Override
@@ -2614,6 +2631,9 @@ public abstract class VulkanCommandEncoderVk2Mixin implements VulkanCommandEncod
                 if ((Object) closingPass instanceof VulkanRenderPassTileLocalAccess access) {
                     access.vk2$recycleUniformList();
                 }
+                if ((Object) closingPass instanceof RenderPassInvalidationBridge bridge) {
+                    bridge.borealium$releaseStateTracker();
+                }
                 // Suspend eligible dynamic rendering passes instead of ending them so the next
                 // compatible pass continues in the same on-chip TBDR tile without flush/reload.
                 // Defer flushing the FFM command stream until either pass continuation fails
@@ -2654,8 +2674,13 @@ public abstract class VulkanCommandEncoderVk2Mixin implements VulkanCommandEncod
         }
         // Tile-local OIT pass ending: drain buffered FFM commands before in-pass barrier & composite draw.
         vk2$flushCommandStream();
-        if (closingPass != null && (Object) closingPass instanceof VulkanRenderPassTileLocalAccess access) {
-            access.vk2$recycleUniformList();
+        if (closingPass != null) {
+            if ((Object) closingPass instanceof VulkanRenderPassTileLocalAccess access) {
+                access.vk2$recycleUniformList();
+            }
+            if ((Object) closingPass instanceof RenderPassInvalidationBridge bridge) {
+                bridge.borealium$releaseStateTracker();
+            }
         }
         this.vk2$coalescer.clearOpenPassContinued();
         boolean doComposite = this.vk2$tileLocalOitReadyForComposite && !this.vk2$tileLocalOitAborted;

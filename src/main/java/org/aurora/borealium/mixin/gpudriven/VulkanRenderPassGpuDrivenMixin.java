@@ -136,7 +136,9 @@ public abstract class VulkanRenderPassGpuDrivenMixin implements GpuDrivenRenderP
             int maxDrawCount,
             int stride
     ) {
-        this.pushDescriptors();
+        if (this.anyDescriptorDirty) {
+            this.pushDescriptors();
+        }
         VkCommandBuffer cb = this.commandBuffer();
         if (this.encoder instanceof VulkanCommandEncoderVk2Access vk2) {
             NativeCommandStreamEncoder stream = vk2.vk2$commandStream();

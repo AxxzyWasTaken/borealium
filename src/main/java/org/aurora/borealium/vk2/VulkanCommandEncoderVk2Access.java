@@ -1,6 +1,7 @@
 package org.aurora.borealium.vk2;
 
 import com.mojang.renderpearl.api.textures.GpuTextureView;
+import org.aurora.borealium.uma2.RenderPassStateTracker;
 import org.lwjgl.vulkan.VkCommandBuffer;
 
 /**
@@ -101,5 +102,12 @@ public interface VulkanCommandEncoderVk2Access {
      * matches the current frame's live {@code mainDepth} image (e.g. after a window resize).
      */
     default void vk2$pruneDiscardedMainDepth(long liveMainDepthImage) {
+    }
+
+    default RenderPassStateTracker vk2$borrowStateTracker() {
+        return new RenderPassStateTracker();
+    }
+
+    default void vk2$releaseStateTracker(RenderPassStateTracker tracker) {
     }
 }

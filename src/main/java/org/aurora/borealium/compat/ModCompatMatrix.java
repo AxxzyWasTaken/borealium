@@ -106,6 +106,7 @@ public final class ModCompatMatrix {
     private final boolean iris;
     private final boolean polydium;
     private final String polydiumVersion;
+    private final Optional<String> polydiumVersionOpt;
     private final boolean mixinSquared;
     private final boolean immediatelyFast;
     private final boolean sgVulkanite;
@@ -144,6 +145,12 @@ public final class ModCompatMatrix {
     private final boolean fastChest;
     private final List<String> detectedCompanionMods;
     private final BooleanSupplier irisShaderQuery;
+    private final boolean polydiumAdditiveCoexistActive;
+    private final boolean polydiumVulkanTakeoverActive;
+    private final boolean polydiumLegacyVulkanActive;
+    private final boolean polydiumOcclusionTakeoverActive;
+    private final boolean polydiumSpirvCacheCancelled;
+    private final boolean polydiumParticleTakeoverActive;
 
     private volatile boolean irisShaderActive;
 
@@ -155,6 +162,7 @@ public final class ModCompatMatrix {
         this.iris = probe.isModLoaded(MOD_IRIS);
         this.polydium = probe.isModLoaded(MOD_POLYDIUM);
         this.polydiumVersion = this.polydium ? probe.getModVersion(MOD_POLYDIUM).orElse("unknown") : "absent";
+        this.polydiumVersionOpt = this.polydium ? Optional.of(this.polydiumVersion) : Optional.empty();
         this.mixinSquared = probe.isModLoaded(MOD_MIXIN_SQUARED);
         this.immediatelyFast = probe.isModLoaded(MOD_IMMEDIATELY_FAST);
         this.sgVulkanite = probe.isModLoaded(MOD_SGVULKANITE);
@@ -239,6 +247,18 @@ public final class ModCompatMatrix {
         } else {
             this.irisShaderQuery = () -> false;
         }
+
+        this.polydiumAdditiveCoexistActive = PolydiumCoexistPolicy.isAdditiveCoexistActive(
+                this::isLoadedInSnapshot, this::versionInSnapshot);
+        this.polydiumVulkanTakeoverActive = PolydiumCoexistPolicy.isVulkanTakeoverActive(
+                this::isLoadedInSnapshot, this::versionInSnapshot);
+        this.polydiumLegacyVulkanActive = this.polydium && !this.polydiumVulkanTakeoverActive;
+        this.polydiumOcclusionTakeoverActive = PolydiumCoexistPolicy.isOcclusionTakeoverActive(
+                this::isLoadedInSnapshot, this::versionInSnapshot);
+        this.polydiumSpirvCacheCancelled = PolydiumCoexistPolicy.shouldCancelSpirvCache(
+                this::isLoadedInSnapshot, this::versionInSnapshot);
+        this.polydiumParticleTakeoverActive = this.polydiumAdditiveCoexistActive
+                && PolydiumCoexistPolicy.shouldCancelParticleExtractMixins(this::isLoadedInSnapshot);
 
         refreshIrisStateInstance();
     }
@@ -394,14 +414,20 @@ public final class ModCompatMatrix {
             default -> false;
         };
     }
+    private Optional<String> versionInSnapshot(String modId) {
+        return MOD_POLYDIUM.equals(modId) ? this.polydiumVersionOpt : Optional.empty();
+    }
+
     /**
      * Returns {@code true} iff audited Polydium coexistence (Mode 1 strictly additive or Mode 2
      * full Vulkan 1.4 TBDR takeover) is active.
      */
     public boolean isPolydiumAdditiveCoexistActive() {
+        if (!PolydiumCoexistPolicy.hasTestOverrides()) {
+            return this.polydiumAdditiveCoexistActive;
+        }
         return PolydiumCoexistPolicy.isAdditiveCoexistActive(
-                this::isLoadedInSnapshot,
-                id -> MOD_POLYDIUM.equals(id) && polydium ? Optional.of(polydiumVersion) : Optional.empty());
+                this::isLoadedInSnapshot, this::versionInSnapshot);
     }
 
     /**
@@ -410,9 +436,11 @@ public final class ModCompatMatrix {
      * audited Polydium release.
      */
     public boolean isPolydiumVulkanTakeoverActive() {
+        if (!PolydiumCoexistPolicy.hasTestOverrides()) {
+            return this.polydiumVulkanTakeoverActive;
+        }
         return PolydiumCoexistPolicy.isVulkanTakeoverActive(
-                this::isLoadedInSnapshot,
-                id -> MOD_POLYDIUM.equals(id) && polydium ? Optional.of(polydiumVersion) : Optional.empty());
+                this::isLoadedInSnapshot, this::versionInSnapshot);
     }
 
     /**
@@ -420,6 +448,9 @@ public final class ModCompatMatrix {
      * (i.e. Polydium owns the RenderPearl Vulkan command-encoder / render-pass / deferral core).
      */
     public boolean isPolydiumLegacyVulkanActive() {
+        if (!PolydiumCoexistPolicy.hasTestOverrides()) {
+            return this.polydiumLegacyVulkanActive;
+        }
         return polydium && !isPolydiumVulkanTakeoverActive();
     }
 
@@ -428,9 +459,11 @@ public final class ModCompatMatrix {
      * audited Polydium release (cancelling Polydium's 13 {@code OcclusionCuller} mixins).
      */
     public boolean isPolydiumOcclusionTakeoverActive() {
+        if (!PolydiumCoexistPolicy.hasTestOverrides()) {
+            return this.polydiumOcclusionTakeoverActive;
+        }
         return PolydiumCoexistPolicy.isOcclusionTakeoverActive(
-                this::isLoadedInSnapshot,
-                id -> MOD_POLYDIUM.equals(id) && polydium ? Optional.of(polydiumVersion) : Optional.empty());
+                this::isLoadedInSnapshot, this::versionInSnapshot);
     }
 
     /**
@@ -438,12 +471,17 @@ public final class ModCompatMatrix {
      * Borealium's driver-keyed {@code SpirvDiskCache} (active in both Mode 1 and Mode 2).
      */
     public boolean isPolydiumSpirvCacheCancelled() {
+        if (!PolydiumCoexistPolicy.hasTestOverrides()) {
+            return this.polydiumSpirvCacheCancelled;
+        }
         return PolydiumCoexistPolicy.shouldCancelSpirvCache(
-                this::isLoadedInSnapshot,
-                id -> MOD_POLYDIUM.equals(id) && polydium ? Optional.of(polydiumVersion) : Optional.empty());
+                this::isLoadedInSnapshot, this::versionInSnapshot);
     }
 
     public boolean isPolydiumParticleTakeoverActive() {
+        if (!PolydiumCoexistPolicy.hasTestOverrides()) {
+            return this.polydiumParticleTakeoverActive;
+        }
         return isPolydiumAdditiveCoexistActive()
                 && PolydiumCoexistPolicy.shouldCancelParticleExtractMixins(this::isLoadedInSnapshot);
     }
@@ -681,6 +719,10 @@ public final class ModCompatMatrix {
      * Returns {@code true} when Polydium is loaded and Mode 2 Vulkan takeover is NOT active.
      */
     public static boolean isPolydiumLegacyVulkanActiveSafe() {
+        ModCompatMatrix current = instance;
+        if (current != null) {
+            return current.isPolydiumLegacyVulkanActive();
+        }
         return hasPolydiumSafe() && !isPolydiumVulkanTakeoverActiveSafe();
     }
 
