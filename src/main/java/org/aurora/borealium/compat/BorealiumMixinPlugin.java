@@ -100,6 +100,15 @@ public final class BorealiumMixinPlugin implements IMixinConfigPlugin {
     public static final String FAST_FRAMERATE_ALT_MOD_ID = ModCompatMatrix.MOD_FAST_FRAMERATE_ALT;
     public static final String FAST_FRAMERATE_SNAKE_MOD_ID = ModCompatMatrix.MOD_FAST_FRAMERATE_SNAKE;
     public static final String FAST_IMAGE_FRAMES_MOD_ID = ModCompatMatrix.MOD_FAST_IMAGE_FRAMES;
+    public static final String SF_PLUS_MOD_ID = ModCompatMatrix.MOD_SF_PLUS;
+    public static final String SIGNS_FASTER_MOD_ID = ModCompatMatrix.MOD_SIGNS_FASTER;
+    public static final String OBE_MOD_ID = ModCompatMatrix.MOD_OBE;
+    public static final String BETTER_BLOCK_ENTITIES_MOD_ID = ModCompatMatrix.MOD_BETTER_BLOCK_ENTITIES;
+    public static final String BBE_MOD_ID = ModCompatMatrix.MOD_BBE;
+    public static final String ENHANCED_BLOCK_ENTITIES_MOD_ID = ModCompatMatrix.MOD_ENHANCED_BLOCK_ENTITIES;
+    public static final String EBE_MOD_ID = ModCompatMatrix.MOD_EBE;
+    public static final String EBE_RELOADED_MOD_ID = ModCompatMatrix.MOD_EBE_RELOADED;
+    public static final String FASTCHEST_MOD_ID = ModCompatMatrix.MOD_FASTCHEST;
 
     private static final String SINGLE_QUAD_PARTICLE_SUFFIX = ".p2uma.SingleQuadParticleMixin";
     private static final String BLOCK_RENDERER_LEAF_DEMOTION_SUFFIX = ".t3.BlockRendererLeafDemotionMixin";
@@ -325,6 +334,15 @@ public final class BorealiumMixinPlugin implements IMixinConfigPlugin {
     private boolean c2meLoaded;
     private boolean sodiumLeafCullingLoaded;
     private boolean fastFramerateLoaded;
+    private boolean sfPlusLoaded;
+    private boolean signsFasterLoaded;
+    private boolean obeLoaded;
+    private boolean betterBlockEntitiesLoaded;
+    private boolean bbeLoaded;
+    private boolean enhancedBlockEntitiesLoaded;
+    private boolean ebeLoaded;
+    private boolean ebeReloadedLoaded;
+    private boolean fastChestLoaded;
 
     @Override
     public void onLoad(String mixinPackage) {
@@ -356,6 +374,15 @@ public final class BorealiumMixinPlugin implements IMixinConfigPlugin {
                 || isModLoadedSafe(FAST_FRAMERATE_ALT_MOD_ID)
                 || isModLoadedSafe(FAST_FRAMERATE_SNAKE_MOD_ID)
                 || isModLoadedSafe(FAST_IMAGE_FRAMES_MOD_ID);
+        this.sfPlusLoaded = isModLoadedSafe(SF_PLUS_MOD_ID);
+        this.signsFasterLoaded = isModLoadedSafe(SIGNS_FASTER_MOD_ID);
+        this.obeLoaded = isModLoadedSafe(OBE_MOD_ID);
+        this.betterBlockEntitiesLoaded = isModLoadedSafe(BETTER_BLOCK_ENTITIES_MOD_ID);
+        this.bbeLoaded = isModLoadedSafe(BBE_MOD_ID);
+        this.enhancedBlockEntitiesLoaded = isModLoadedSafe(ENHANCED_BLOCK_ENTITIES_MOD_ID);
+        this.ebeLoaded = isModLoadedSafe(EBE_MOD_ID);
+        this.ebeReloadedLoaded = isModLoadedSafe(EBE_RELOADED_MOD_ID);
+        this.fastChestLoaded = isModLoadedSafe(FASTCHEST_MOD_ID);
         GpuDrivenCaps.enableMixinVerification();
     }
 
@@ -402,6 +429,15 @@ public final class BorealiumMixinPlugin implements IMixinConfigPlugin {
             case FAST_FRAMERATE_MOD_ID, FAST_FRAMERATE_ALT_MOD_ID, FAST_FRAMERATE_SNAKE_MOD_ID,
                  FAST_IMAGE_FRAMES_MOD_ID ->
                     this.fastFramerateLoaded;
+            case SF_PLUS_MOD_ID -> this.sfPlusLoaded;
+            case SIGNS_FASTER_MOD_ID -> this.signsFasterLoaded;
+            case OBE_MOD_ID -> this.obeLoaded;
+            case BETTER_BLOCK_ENTITIES_MOD_ID -> this.betterBlockEntitiesLoaded;
+            case BBE_MOD_ID -> this.bbeLoaded;
+            case ENHANCED_BLOCK_ENTITIES_MOD_ID -> this.enhancedBlockEntitiesLoaded;
+            case EBE_MOD_ID -> this.ebeLoaded;
+            case EBE_RELOADED_MOD_ID -> this.ebeReloadedLoaded;
+            case FASTCHEST_MOD_ID -> this.fastChestLoaded;
             default -> false;
         };
     }
@@ -606,6 +642,19 @@ public final class BorealiumMixinPlugin implements IMixinConfigPlugin {
                     return false;
                 }
             }
+        }
+        if (mixinClassName.contains(".p2signopt.")) {
+            return !isModLoaded.test(SF_PLUS_MOD_ID)
+                    && !isModLoaded.test(SIGNS_FASTER_MOD_ID);
+        }
+        if (mixinClassName.contains(".p2beopt.")) {
+            return !isModLoaded.test(OBE_MOD_ID)
+                    && !isModLoaded.test(BETTER_BLOCK_ENTITIES_MOD_ID)
+                    && !isModLoaded.test(BBE_MOD_ID)
+                    && !isModLoaded.test(ENHANCED_BLOCK_ENTITIES_MOD_ID)
+                    && !isModLoaded.test(EBE_MOD_ID)
+                    && !isModLoaded.test(EBE_RELOADED_MOD_ID)
+                    && !isModLoaded.test(FASTCHEST_MOD_ID);
         }
         return true;
     }

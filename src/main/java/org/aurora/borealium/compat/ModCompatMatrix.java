@@ -55,6 +55,16 @@ public final class ModCompatMatrix {
     public static final String MOD_FAST_FRAMERATE_ALT = "fastframerate";
     public static final String MOD_FAST_FRAMERATE_SNAKE = "fast_framerate";
     public static final String MOD_FAST_IMAGE_FRAMES = "fastimageframes";
+    // Wave 10C: external sign-text and block-entity meshing mods (auto-yield)
+    public static final String MOD_SF_PLUS = "sf-plus";
+    public static final String MOD_SIGNS_FASTER = "signs-faster";
+    public static final String MOD_OBE = "obe";
+    public static final String MOD_BETTER_BLOCK_ENTITIES = "betterblockentities";
+    public static final String MOD_BBE = "bbe";
+    public static final String MOD_ENHANCED_BLOCK_ENTITIES = "enhancedblockentities";
+    public static final String MOD_EBE = "ebe";
+    public static final String MOD_EBE_RELOADED = "ebe-reloaded";
+    public static final String MOD_FASTCHEST = "fastchest";
 
     public static final int MIN_SODIUM_MAJOR = 0;
     public static final int MIN_SODIUM_MINOR = 9;
@@ -123,6 +133,15 @@ public final class ModCompatMatrix {
     private final boolean clothConfig;
     private final boolean modMenu;
     private final boolean fastFramerate;
+    private final boolean sfPlus;
+    private final boolean signsFaster;
+    private final boolean obe;
+    private final boolean betterBlockEntities;
+    private final boolean bbe;
+    private final boolean enhancedBlockEntities;
+    private final boolean ebe;
+    private final boolean ebeReloaded;
+    private final boolean fastChest;
     private final List<String> detectedCompanionMods;
     private final BooleanSupplier irisShaderQuery;
 
@@ -166,6 +185,15 @@ public final class ModCompatMatrix {
                 || probe.isModLoaded(MOD_FAST_FRAMERATE_ALT)
                 || probe.isModLoaded(MOD_FAST_FRAMERATE_SNAKE)
                 || probe.isModLoaded(MOD_FAST_IMAGE_FRAMES);
+        this.sfPlus = probe.isModLoaded(MOD_SF_PLUS);
+        this.signsFaster = probe.isModLoaded(MOD_SIGNS_FASTER);
+        this.obe = probe.isModLoaded(MOD_OBE);
+        this.betterBlockEntities = probe.isModLoaded(MOD_BETTER_BLOCK_ENTITIES);
+        this.bbe = probe.isModLoaded(MOD_BBE);
+        this.enhancedBlockEntities = probe.isModLoaded(MOD_ENHANCED_BLOCK_ENTITIES);
+        this.ebe = probe.isModLoaded(MOD_EBE);
+        this.ebeReloaded = probe.isModLoaded(MOD_EBE_RELOADED);
+        this.fastChest = probe.isModLoaded(MOD_FASTCHEST);
 
         List<String> companions = new ArrayList<>();
         if (polydium) companions.add(MOD_POLYDIUM);
@@ -193,6 +221,15 @@ public final class ModCompatMatrix {
         if (exordium) companions.add(MOD_EXORDIUM);
         if (tekst) companions.add(MOD_TEKST);
         if (fastFramerate) companions.add(MOD_FAST_FRAMERATE);
+        if (sfPlus) companions.add(MOD_SF_PLUS);
+        if (signsFaster) companions.add(MOD_SIGNS_FASTER);
+        if (obe) companions.add(MOD_OBE);
+        if (betterBlockEntities) companions.add(MOD_BETTER_BLOCK_ENTITIES);
+        if (bbe) companions.add(MOD_BBE);
+        if (enhancedBlockEntities) companions.add(MOD_ENHANCED_BLOCK_ENTITIES);
+        if (ebe) companions.add(MOD_EBE);
+        if (ebeReloaded) companions.add(MOD_EBE_RELOADED);
+        if (fastChest) companions.add(MOD_FASTCHEST);
         this.detectedCompanionMods = Collections.unmodifiableList(companions);
 
         if (irisQueryOverride != null) {
@@ -438,6 +475,19 @@ public final class ModCompatMatrix {
     public boolean clothConfigDetected() { return clothConfig; }
     public boolean modMenuDetected() { return modMenu; }
     public boolean fastFramerateDetected() { return fastFramerate; }
+    public boolean sfPlusDetected() { return sfPlus; }
+    public boolean signsFasterDetected() { return signsFaster; }
+    public boolean externalSignOptModDetected() { return sfPlus || signsFaster; }
+    public boolean obeDetected() { return obe; }
+    public boolean betterBlockEntitiesDetected() { return betterBlockEntities; }
+    public boolean bbeDetected() { return bbe; }
+    public boolean enhancedBlockEntitiesDetected() { return enhancedBlockEntities; }
+    public boolean ebeDetected() { return ebe; }
+    public boolean ebeReloadedDetected() { return ebeReloaded; }
+    public boolean fastChestDetected() { return fastChest; }
+    public boolean externalBlockEntityMeshModDetected() {
+        return obe || betterBlockEntities || bbe || enhancedBlockEntities || ebe || ebeReloaded || fastChest;
+    }
     public List<String> companionMods() { return detectedCompanionMods; }
 
     public Map<String, Boolean> snapshotMap() {
@@ -471,6 +521,15 @@ public final class ModCompatMatrix {
         map.put(MOD_CLOTH_CONFIG, clothConfig);
         map.put(MOD_MODMENU, modMenu);
         map.put(MOD_FAST_FRAMERATE, fastFramerate);
+        map.put(MOD_SF_PLUS, sfPlus);
+        map.put(MOD_SIGNS_FASTER, signsFaster);
+        map.put(MOD_OBE, obe);
+        map.put(MOD_BETTER_BLOCK_ENTITIES, betterBlockEntities);
+        map.put(MOD_BBE, bbe);
+        map.put(MOD_ENHANCED_BLOCK_ENTITIES, enhancedBlockEntities);
+        map.put(MOD_EBE, ebe);
+        map.put(MOD_EBE_RELOADED, ebeReloaded);
+        map.put(MOD_FASTCHEST, fastChest);
         return Collections.unmodifiableMap(map);
     }
 
@@ -551,6 +610,9 @@ public final class ModCompatMatrix {
                 || isModLoadedSafe(MOD_FAST_FRAMERATE_SNAKE)
                 || isModLoadedSafe(MOD_FAST_IMAGE_FRAMES);
     }
+
+    public static boolean hasExternalSignOptMod() { return getInstance().externalSignOptModDetected(); }
+    public static boolean hasExternalBlockEntityMeshMod() { return getInstance().externalBlockEntityMeshModDetected(); }
 
     /**
      * Checks whether SGVulkanite was detected if {@link ModCompatMatrix} has already been
@@ -742,4 +804,39 @@ public final class ModCompatMatrix {
     public static boolean shouldDeferGreedyMerge() { return hasGreedyMeshing(); }
     public static boolean shouldDeferRenderPearlVulkanHooks() { return isPolydiumLegacyVulkanActiveSafe(); }
     public static boolean hasShaderDiscardMod() { return hasSgVulkanite(); }
+
+    /**
+     * Checks whether an external sign-text optimization mod ({@code sf-plus} or
+     * {@code signs-faster}) is loaded without failing in offline/unit-test environments.
+     */
+    public static boolean hasExternalSignOptModSafe() {
+        ModCompatMatrix current = instance;
+        if (current != null) {
+            return current.externalSignOptModDetected();
+        }
+        return isModLoadedSafe(MOD_SF_PLUS) || isModLoadedSafe(MOD_SIGNS_FASTER);
+    }
+
+    /**
+     * Checks whether an external block-entity meshing mod ({@code obe},
+     * {@code betterblockentities}, {@code bbe}, {@code enhancedblockentities}, {@code ebe},
+     * {@code ebe-reloaded}, or {@code fastchest}) is loaded without failing in offline/unit-test
+     * environments.
+     */
+    public static boolean hasExternalBlockEntityMeshModSafe() {
+        ModCompatMatrix current = instance;
+        if (current != null) {
+            return current.externalBlockEntityMeshModDetected();
+        }
+        return isModLoadedSafe(MOD_OBE)
+                || isModLoadedSafe(MOD_BETTER_BLOCK_ENTITIES)
+                || isModLoadedSafe(MOD_BBE)
+                || isModLoadedSafe(MOD_ENHANCED_BLOCK_ENTITIES)
+                || isModLoadedSafe(MOD_EBE)
+                || isModLoadedSafe(MOD_EBE_RELOADED)
+                || isModLoadedSafe(MOD_FASTCHEST);
+    }
+
+    public static boolean shouldDeferSignFastPath() { return hasExternalSignOptModSafe(); }
+    public static boolean shouldDeferBlockEntityFastPath() { return hasExternalBlockEntityMeshModSafe(); }
 }

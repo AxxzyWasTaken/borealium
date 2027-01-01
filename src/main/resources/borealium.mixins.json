@@ -139,7 +139,14 @@
     "p2itemframe.MapRenderStateMixin",
     "p2itemframe.MapInstanceMixin",
     "p2itemframe.MapTextureManagerMixin",
-    "p2itemframe.MapRendererMixin"
+    "p2itemframe.MapRendererMixin",
+    "p2signopt.AbstractSignRendererFastPathMixin",
+    "p2signopt.SignOutlineFontMixin",
+    "p2beopt.BlockEntityCacheSlotMixin",
+    "p2beopt.BlockEntityRenderDispatcherFastPathMixin",
+    "p2beopt.ChestRendererFastPathMixin",
+    "p2beopt.ShulkerBoxRendererFastPathMixin",
+    "p2beopt.BellRendererFastPathMixin"
   ],
   "injectors": {
     "defaultRequire": 0
