@@ -124,9 +124,11 @@ public final class PolydiumCoexistPolicy {
      * Borealium's GPU-instanced {@code particles.*} extraction pipeline.
      *
      * <p>Cancelled ONLY when Borealium's GPU-instanced particle pipeline is active at startup
-     * ({@code asyncparticles}, {@code sgvulkanite}, {@code overflowparticles}, and {@code iris}
-     * are all absent AND {@code entityParticleOpt} is enabled in {@code borealium.json}); otherwise
-     * left intact so Polydium's CPU parallel particle extraction remains active.</p>
+     * ({@code asyncparticles}, {@code sgvulkanite}, and {@code iris} are all absent AND
+     * {@code entityParticleOpt} is enabled in {@code borealium.json}); otherwise left intact so
+     * Polydium's CPU parallel particle extraction remains active. {@code overflowparticles}
+     * coexists safely with Borealium's GPU-instanced particle path via exact-class
+     * {@code QuadParticleRenderState} filtering and {@code OverflowParticlesCompat}.</p>
      */
     public static final Set<String> CANCELLED_PARTICLE_EXTRACT_MIXINS;
 
@@ -558,10 +560,11 @@ public final class PolydiumCoexistPolicy {
      * Pure predicate determining whether Borealium should cancel Polydium's 5 CPU parallel particle
      * extraction mixins so Borealium's GPU-instanced {@code particles.*} pipeline runs uncontested.
      *
-     * <p>Preserves Polydium's CPU particle extraction when any conflicting particle mod is installed,
-     * when {@code iris} is installed (so shader packs retain fast CPU particle extraction when
-     * Borealium disables instanced particles), or when {@code entityParticleOpt} is disabled in
-     * {@code borealium.json}.</p>
+     * <p>Preserves Polydium's CPU particle extraction when any conflicting particle mod
+     * ({@code asyncparticles}, {@code sgvulkanite}) is installed, when {@code iris} is installed
+     * (so shader packs retain fast CPU particle extraction when Borealium disables instanced
+     * particles), or when {@code entityParticleOpt} is disabled in {@code borealium.json}.
+     * {@code overflowparticles} is explicitly allowed to coexist with GPU-instanced particles.</p>
      */
     public static boolean shouldCancelParticleExtractMixins(Predicate<String> isModLoaded) {
         StartupFlags flags = startupFlags();
@@ -573,7 +576,6 @@ public final class PolydiumCoexistPolicy {
         }
         return !isModLoaded.test(ModCompatMatrix.MOD_ASYNC_PARTICLES)
                 && !isModLoaded.test(ModCompatMatrix.MOD_SGVULKANITE)
-                && !isModLoaded.test(ModCompatMatrix.MOD_OVERFLOW_PARTICLES)
                 && !isModLoaded.test(ModCompatMatrix.MOD_IRIS);
     }
 

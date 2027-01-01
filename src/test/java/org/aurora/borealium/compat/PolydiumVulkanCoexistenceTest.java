@@ -449,7 +449,7 @@ class PolydiumVulkanCoexistenceTest {
     void cancellerAndMixinPluginPreservePolydiumParticleExtractUnderCompanionModsIrisOrDisabledConfig() {
         Function<String, Optional<String>> versions = versionOf(AUDITED_VER);
 
-        for (String mod : List.of("overflowparticles", "asyncparticles", "sgvulkanite", "iris")) {
+        for (String mod : List.of("asyncparticles", "sgvulkanite", "iris")) {
             PolydiumCoexistPolicy.resetForTesting();
             PolydiumCoexistPolicy.setNativeAvailableOverrideForTesting(true);
             PolydiumCoexistPolicy.setStartupFlagsForTesting(PolydiumCoexistPolicy.StartupFlags.DEFAULTS);
@@ -475,6 +475,27 @@ class PolydiumVulkanCoexistenceTest {
                     "Borealium particles.* must symmetrically stand down when Polydium keeps particle extraction under " + mod
             );
         }
+
+        // overflowparticles coexists cleanly with Borealium's GPU-instanced particles.* pipeline
+        // (exact-class QuadParticleRenderState filter + OverflowParticlesCompat), so Polydium's 5
+        // CPU particle extraction mixins are cancelled and Borealium particles.* stays active.
+        PolydiumCoexistPolicy.resetForTesting();
+        PolydiumCoexistPolicy.setNativeAvailableOverrideForTesting(true);
+        PolydiumCoexistPolicy.setStartupFlagsForTesting(PolydiumCoexistPolicy.StartupFlags.DEFAULTS);
+        Predicate<String> withOverflow = id -> id.equals("polydium") || id.equals("mixinsquared")
+                || id.equals("sodium") || id.equals("overflowparticles");
+        PolydiumVulkanMixinCanceller overflowCanceller = new PolydiumVulkanMixinCanceller(withOverflow, versions);
+        for (String pMixin : PolydiumCoexistPolicy.CANCELLED_PARTICLE_EXTRACT_MIXINS) {
+            assertTrue(
+                    overflowCanceller.shouldCancel(List.of(), pMixin),
+                    "Polydium particle extract mixin must be cancelled under overflowparticles so GPU-instanced particles run: " + pMixin
+            );
+        }
+        assertEquals(32, PolydiumCoexistPolicy.plannedCancelCount(withOverflow, versions));
+        assertTrue(BorealiumMixinPlugin.shouldApplyMixin(
+                "org.aurora.borealium.mixin.particles.SingleQuadParticleInstancedMixin", withOverflow, versions));
+        assertFalse(BorealiumMixinPlugin.shouldApplyMixin(
+                "org.aurora.borealium.mixin.p2uma.SingleQuadParticleMixin", withOverflow, versions));
 
         // Disabled entityParticleOpt in borealium.json also preserves Polydium particle extraction
         PolydiumCoexistPolicy.resetForTesting();

@@ -1,6 +1,7 @@
 package org.aurora.borealium.uma;
 
 import org.aurora.borealium.ffm.NativeFfmBridge;
+import org.aurora.borealium.vk2.PolydiumPresentThreadBridge;
 import org.lwjgl.sdl.SDLInit;
 import org.lwjgl.sdl.SDLProperties;
 import org.lwjgl.sdl.SDLVideo;
@@ -149,6 +150,8 @@ public final class WaylandDirectScanoutBridge {
             int opaqueH = computeOpaqueExtent(logicalHeight, framebufferHeight);
             int flags = buildAttachFlags(!OPAQUE_DISABLED_BY_PROPERTY && opaqueW > 0 && opaqueH > 0);
 
+            PolydiumPresentThreadBridge.drainIfActive();
+
             long nativeHandle = 0L;
             int status;
             try (Arena arena = Arena.ofConfined()) {
@@ -219,6 +222,7 @@ public final class WaylandDirectScanoutBridge {
             return STATUS_OPAQUE_SET;
         }
         try {
+            PolydiumPresentThreadBridge.drainIfActive();
             int rc = NativeFfmBridge.waylandUpdateSurface(
                     MemorySegment.ofAddress(attached.nativeHandle),
                     CONTENT_TYPE_GAME,
@@ -254,6 +258,7 @@ public final class WaylandDirectScanoutBridge {
         ATTACHED_SURFACES.remove(attached.wlSurface);
         if (attached.nativeHandle != 0L && NativeFfmBridge.isWaylandContentTypeAvailable()) {
             try {
+                PolydiumPresentThreadBridge.drainIfActive();
                 NativeFfmBridge.waylandDetachSurface(MemorySegment.ofAddress(attached.nativeHandle));
             } catch (Throwable ignored) {
                 // Best-effort cleanup during window shutdown.

@@ -55,7 +55,12 @@ import java.util.function.Predicate;
  *       {@code hudtext.ChatComponentHudDirtyMixin}) so external HUD caching mods own offscreen HUD
  *       compositing without conflict, while keeping Borealium's Prepared-Text cache mixins
  *       ({@code hudtext.FontPreparedTextCacheMixin}, {@code hudtext.FontManagerCacheInvalidateMixin},
- *       {@code hudtext.MinecraftFontEpochMixin}) fully active.</li>
+ *       {@code hudtext.MinecraftFontEpochMixin}) active unless {@code tekst} is also loaded.</li>
+ *   <li>Under {@code tekst}: stands down {@code hudtext.FontPreparedTextCacheMixin} so Tekst's
+ *       {@code TextCache} / {@code GuiTextRenderStateMixin} owns prepared-text caching without
+ *       double-hashing or {@code @WrapMethod} overhead on {@code Font.prepareText}, while keeping
+ *       {@code hudtext.FontManagerCacheInvalidateMixin} and {@code hudtext.MinecraftFontEpochMixin}
+ *       active (they also drive lightmap/HUD reload invalidation).</li>
  *   <li>Under {@code c2me}: stands down {@code chunkload.LinuxCentralProcessorMixin} because C2ME
  *       loads OSHI's {@code LinuxCentralProcessor} during early bootstrap before Mixin application.</li>
  *   <li>Under {@code badoptimizations} or {@code blindspot}: stands down the render-thread
@@ -86,6 +91,7 @@ public final class BorealiumMixinPlugin implements IMixinConfigPlugin {
     public static final String POLYBLUR_MOD_ID = ModCompatMatrix.MOD_POLYBLUR;
     public static final String GNETUM_MOD_ID = ModCompatMatrix.MOD_GNETUM;
     public static final String EXORDIUM_MOD_ID = ModCompatMatrix.MOD_EXORDIUM;
+    public static final String TEKST_MOD_ID = ModCompatMatrix.MOD_TEKST;
     public static final String ENTITY_CULLING_MOD_ID = ModCompatMatrix.MOD_ENTITY_CULLING;
     public static final String C2ME_MOD_ID = ModCompatMatrix.MOD_C2ME;
     public static final String SODIUM_LEAF_CULLING_MOD_ID = ModCompatMatrix.MOD_SODIUM_LEAF_CULLING;
@@ -104,6 +110,7 @@ public final class BorealiumMixinPlugin implements IMixinConfigPlugin {
     private static final String GAME_RENDERER_GUI_DEPTH_SUFFIX = ".p2vk.GameRendererGuiDepthMixin";
     private static final String GUI_RENDERER_DEPTH_SUFFIX = ".p2vk.GuiRendererDepthMixin";
     private static final String CHUNK_UPLOAD_PACER_SUFFIX = ".chunkload.ChunkUploadPacerMixin";
+    private static final String FONT_PREPARED_TEXT_CACHE_SUFFIX = ".hudtext.FontPreparedTextCacheMixin";
     private static final String LINUX_CENTRAL_PROCESSOR_SUFFIX = ".chunkload.LinuxCentralProcessorMixin";
     private static final String LINUX_CENTRAL_PROCESSOR_CLASS = "oshi.hardware.platform.linux.LinuxCentralProcessor";
 
@@ -308,6 +315,7 @@ public final class BorealiumMixinPlugin implements IMixinConfigPlugin {
     private boolean polyblurLoaded;
     private boolean gnetumLoaded;
     private boolean exordiumLoaded;
+    private boolean tekstLoaded;
     private boolean entityCullingLoaded;
     private boolean c2meLoaded;
     private boolean sodiumLeafCullingLoaded;
@@ -334,6 +342,7 @@ public final class BorealiumMixinPlugin implements IMixinConfigPlugin {
         this.polyblurLoaded = isModLoadedSafe(POLYBLUR_MOD_ID);
         this.gnetumLoaded = isModLoadedSafe(GNETUM_MOD_ID);
         this.exordiumLoaded = isModLoadedSafe(EXORDIUM_MOD_ID);
+        this.tekstLoaded = isModLoadedSafe(TEKST_MOD_ID);
         this.entityCullingLoaded = isModLoadedSafe(ENTITY_CULLING_MOD_ID);
         this.c2meLoaded = isModLoadedSafe(C2ME_MOD_ID);
         this.sodiumLeafCullingLoaded = isModLoadedSafe(SODIUM_LEAF_CULLING_MOD_ID);
@@ -376,6 +385,7 @@ public final class BorealiumMixinPlugin implements IMixinConfigPlugin {
             case POLYBLUR_MOD_ID -> this.polyblurLoaded;
             case GNETUM_MOD_ID -> this.gnetumLoaded;
             case EXORDIUM_MOD_ID -> this.exordiumLoaded;
+            case TEKST_MOD_ID -> this.tekstLoaded;
             case ENTITY_CULLING_MOD_ID -> this.entityCullingLoaded;
             case C2ME_MOD_ID -> this.c2meLoaded;
             case SODIUM_LEAF_CULLING_MOD_ID -> this.sodiumLeafCullingLoaded;
@@ -554,8 +564,7 @@ public final class BorealiumMixinPlugin implements IMixinConfigPlugin {
         if (mixinClassName.contains(".particles.")) {
             if (isModLoaded.test(ASYNC_PARTICLES_MOD_ID)
                     || polydiumKeepParticles
-                    || isModLoaded.test(SGVULKANITE_MOD_ID)
-                    || isModLoaded.test(OVERFLOW_PARTICLES_MOD_ID)) {
+                    || isModLoaded.test(SGVULKANITE_MOD_ID)) {
                 return false;
             }
             return true;
@@ -564,6 +573,10 @@ public final class BorealiumMixinPlugin implements IMixinConfigPlugin {
                 || mixinClassName.endsWith(ENTITIES_RT_GROUP_SUFFIX)
                 || mixinClassName.endsWith(ENTITIES_RT_SORT_SUFFIX))
                 && (isModLoaded.test(IMMEDIATELY_FAST_MOD_ID) || isModLoaded.test(BLINDSPOT_MOD_ID))) {
+            return false;
+        }
+        if (mixinClassName.endsWith(FONT_PREPARED_TEXT_CACHE_SUFFIX)
+                && isModLoaded.test(TEKST_MOD_ID)) {
             return false;
         }
         if (mixinClassName.contains(".hudtext.")

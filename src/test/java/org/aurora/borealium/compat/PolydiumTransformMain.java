@@ -51,6 +51,7 @@ public final class PolydiumTransformMain {
             "com.mojang.renderpearl.backend.vulkan.VulkanDevice",
             "com.mojang.renderpearl.frontend.FrontendGpuSurface",
             "com.mojang.renderpearl.frontend.FrontendRenderPass",
+            "com.mojang.blaze3d.platform.Window",
             "net.minecraft.client.Minecraft",
             "net.minecraft.client.Screenshot",
             "net.minecraft.client.renderer.GameRenderer",

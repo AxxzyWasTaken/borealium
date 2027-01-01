@@ -46,12 +46,15 @@ public final class HudTextConfig {
     private HudTextConfig() {}
 
     /**
-     * Returns {@code true} when Prepared-Text caching is enabled. Stays active even when
-     * {@code gnetum} or {@code exordium} is installed so text shaping inside Gnetum passes
-     * and 3D world signs/nametags still benefits.
+     * Returns {@code true} when Prepared-Text caching is enabled and {@code tekst} is absent.
+     * Stays active even when {@code gnetum} or {@code exordium} is installed so text shaping
+     * inside Gnetum passes and 3D world signs/nametags still benefits, while yielding to Tekst's
+     * {@code TextCache} so text runs are never double-hashed or double-cached.
      */
     public static boolean isPreparedTextCacheEnabled() {
-        return BorealiumServices.isActive() && textCacheEnabledOverride;
+        return BorealiumServices.isActive()
+                && textCacheEnabledOverride
+                && !ModCompatMatrix.hasTekstSafe();
     }
 
     /**

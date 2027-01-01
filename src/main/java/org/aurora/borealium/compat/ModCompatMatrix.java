@@ -47,6 +47,7 @@ public final class ModCompatMatrix {
     public static final String MOD_POLYBLUR = "polyblur";
     public static final String MOD_GNETUM = "gnetum";
     public static final String MOD_EXORDIUM = "exordium";
+    public static final String MOD_TEKST = "tekst";
     public static final String MOD_CLOTH_CONFIG = "cloth-config";
     public static final String MOD_CLOTH_CONFIG_ALT = "cloth-config2";
     public static final String MOD_MODMENU = "modmenu";
@@ -114,6 +115,7 @@ public final class ModCompatMatrix {
     private final boolean polyblur;
     private final boolean gnetum;
     private final boolean exordium;
+    private final boolean tekst;
     private final boolean clothConfig;
     private final boolean modMenu;
     private final List<String> detectedCompanionMods;
@@ -152,6 +154,7 @@ public final class ModCompatMatrix {
         this.polyblur = probe.isModLoaded(MOD_POLYBLUR);
         this.gnetum = probe.isModLoaded(MOD_GNETUM);
         this.exordium = probe.isModLoaded(MOD_EXORDIUM);
+        this.tekst = probe.isModLoaded(MOD_TEKST);
         this.clothConfig = probe.isModLoaded(MOD_CLOTH_CONFIG) || probe.isModLoaded(MOD_CLOTH_CONFIG_ALT);
         this.modMenu = probe.isModLoaded(MOD_MODMENU);
 
@@ -179,6 +182,7 @@ public final class ModCompatMatrix {
         if (polyblur) companions.add(MOD_POLYBLUR);
         if (gnetum) companions.add(MOD_GNETUM);
         if (exordium) companions.add(MOD_EXORDIUM);
+        if (tekst) companions.add(MOD_TEKST);
         this.detectedCompanionMods = Collections.unmodifiableList(companions);
 
         if (irisQueryOverride != null) {
@@ -339,6 +343,7 @@ public final class ModCompatMatrix {
             case MOD_SGVULKANITE -> sgVulkanite;
             case MOD_ASYNC_PARTICLES -> asyncParticles;
             case MOD_OVERFLOW_PARTICLES -> overflowParticles;
+            case MOD_TEKST -> tekst;
             default -> false;
         };
     }
@@ -418,6 +423,7 @@ public final class ModCompatMatrix {
     public boolean blurModDetected() { return blur || polyblur; }
     public boolean gnetumDetected() { return gnetum; }
     public boolean exordiumDetected() { return exordium; }
+    public boolean tekstDetected() { return tekst; }
     public boolean externalHudModDetected() { return gnetum || exordium; }
     public boolean clothConfigDetected() { return clothConfig; }
     public boolean modMenuDetected() { return modMenu; }
@@ -450,6 +456,7 @@ public final class ModCompatMatrix {
         map.put(MOD_POLYBLUR, polyblur);
         map.put(MOD_GNETUM, gnetum);
         map.put(MOD_EXORDIUM, exordium);
+        map.put(MOD_TEKST, tekst);
         map.put(MOD_CLOTH_CONFIG, clothConfig);
         map.put(MOD_MODMENU, modMenu);
         return Collections.unmodifiableMap(map);
@@ -512,6 +519,7 @@ public final class ModCompatMatrix {
     public static boolean hasBlurMod() { return getInstance().blurModDetected(); }
     public static boolean hasGnetum() { return getInstance().gnetumDetected(); }
     public static boolean hasExordium() { return getInstance().exordiumDetected(); }
+    public static boolean hasTekst() { return getInstance().tekstDetected(); }
     public static boolean hasExternalHudMod() { return getInstance().externalHudModDetected(); }
     public static boolean hasClothConfig() { return getInstance().clothConfigDetected(); }
     public static boolean hasModMenu() { return getInstance().modMenuDetected(); }
@@ -642,6 +650,17 @@ public final class ModCompatMatrix {
             return current.gnetum || current.exordium;
         }
         return isModLoadedSafe(MOD_GNETUM) || isModLoadedSafe(MOD_EXORDIUM);
+    }
+
+    /**
+     * Checks whether {@code tekst} is loaded without failing in offline/unit-test environments.
+     */
+    public static boolean hasTekstSafe() {
+        ModCompatMatrix current = instance;
+        if (current != null) {
+            return current.tekst;
+        }
+        return isModLoadedSafe(MOD_TEKST);
     }
 
     /**

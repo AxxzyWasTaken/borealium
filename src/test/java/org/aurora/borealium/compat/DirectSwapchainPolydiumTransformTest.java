@@ -118,12 +118,25 @@ final class DirectSwapchainPolydiumTransformTest {
         // Polydium's FramePath async-present override is woven in both Mode 1 and Mode 2.
         String framePath = "org.polyfrost.polydium.client.perf.FramePath";
         assertTrue(reaches(framePath, "beginFrame", "PolydiumPresentAsyncPolicy.isEnabled"));
+        assertTrue(reaches(framePath, "beginFrame", "PolydiumPresentAsyncPolicy.shouldPauseAsyncPresentForBeginFrame"));
         assertTrue(reaches(framePath, "nextFrameAcquiresEarly", "PolydiumPresentAsyncPolicy.isEnabled"));
+        assertTrue(reaches(framePath, "nextFrameAcquiresEarly", "PolydiumPresentAsyncPolicy.isAsyncPresentPaused"));
         assertTrue(reaches(framePath, "frameSubmitted", "PolydiumPresentAsyncPolicy.isEnabled"));
         assertTrue(reaches(
                 framePath,
                 "frameSubmitted$org_polyfrost_polydium",
                 "PolydiumPresentAsyncPolicy.isEnabled"));
+
+        // Wayland PresentThread synchronization hooks are woven into Window & Minecraft in both modes.
+        String window = "com.mojang.blaze3d.platform.Window";
+        assertTrue(reaches(window, "updateFullscreenIfChanged", "PolydiumPresentAsyncPolicy.onBeforeFullscreenTransition"));
+        assertTrue(reaches(window, "setMode", "PolydiumPresentAsyncPolicy.onBeforeFullscreenTransition"));
+        String minecraft = "net.minecraft.client.Minecraft";
+        assertTrue(reaches(minecraft, "disconnect", "PolydiumPresentAsyncPolicy.onEnterDisconnect"));
+        assertTrue(reaches(minecraft, "disconnect", "PolydiumPresentAsyncPolicy.onExitDisconnect"));
+        assertTrue(reaches(minecraft, "clearClientLevel", "PolydiumPresentAsyncPolicy.onEnterDisconnect"));
+        assertTrue(reaches(minecraft, "clearClientLevel", "PolydiumPresentAsyncPolicy.onExitDisconnect"));
+        assertTrue(reaches(minecraft, "updateLevelInEngines", "PolydiumPresentAsyncPolicy.onLevelTeardown"));
 
         if (mode2) {
             assertSamplingTrapRunsBeforeTheDescriptorFastPath(renderPass);

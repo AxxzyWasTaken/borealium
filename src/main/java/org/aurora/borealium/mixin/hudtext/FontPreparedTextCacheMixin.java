@@ -16,9 +16,10 @@ import org.spongepowered.asm.mixin.Unique;
  * {@code prepareText(String, ...)} and {@code prepareText(FormattedCharSequence, ...)} overloads.
  *
  * <p>Stays active even when {@code gnetum} or {@code exordium} is installed so text shaping
- * inside external HUD passes as well as 3D signs/nametags and menus still benefits. Yields
- * immediately with zero lambda allocation or locking when Polydium's own lock-free
- * {@code MixinPreparedTextCache} is present so text runs are never double-cached.</p>
+ * inside external HUD passes as well as 3D signs/nametags and menus still benefits. Stands down
+ * at Mixin bootstrap when {@code tekst} is installed, and yields immediately at runtime with zero
+ * lambda allocation or locking whenever Polydium's {@code MixinPreparedTextCache} or Tekst's
+ * {@code TextCache} is present so text runs are never double-cached.</p>
  */
 @Mixin(value = Font.class, remap = false)
 public abstract class FontPreparedTextCacheMixin {
@@ -53,7 +54,9 @@ public abstract class FontPreparedTextCacheMixin {
             int backgroundColor,
             Operation<Font.PreparedText> original
     ) {
-        if (ModCompatMatrix.hasPolydiumSafe() || !HudTextConfig.isPreparedTextCacheEnabled()) {
+        if (ModCompatMatrix.hasPolydiumSafe()
+                || ModCompatMatrix.hasTekstSafe()
+                || !HudTextConfig.isPreparedTextCacheEnabled()) {
             return original.call(text, x, y, color, dropShadow, backgroundColor);
         }
         return borealium$getOrCreateCache().getOrPrepareString(
@@ -78,7 +81,9 @@ public abstract class FontPreparedTextCacheMixin {
             int backgroundColor,
             Operation<Font.PreparedText> original
     ) {
-        if (ModCompatMatrix.hasPolydiumSafe() || !HudTextConfig.isPreparedTextCacheEnabled()) {
+        if (ModCompatMatrix.hasPolydiumSafe()
+                || ModCompatMatrix.hasTekstSafe()
+                || !HudTextConfig.isPreparedTextCacheEnabled()) {
             return original.call(text, x, y, color, dropShadow, includeEmpty, backgroundColor);
         }
         return borealium$getOrCreateCache().getOrPrepareFormatted(

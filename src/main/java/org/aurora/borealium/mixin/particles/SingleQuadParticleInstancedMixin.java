@@ -11,6 +11,7 @@ import net.minecraft.world.phys.Vec3;
 import org.aurora.borealium.particles.InstancedParticleBuckets;
 import org.aurora.borealium.particles.InstancedParticlePipelines;
 import org.aurora.borealium.particles.InstancedQuadParticleStateAccess;
+import org.aurora.borealium.particles.OverflowParticlesCompat;
 import org.aurora.borealium.particles.ParticleSubClassGuard;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -88,6 +89,12 @@ public abstract class SingleQuadParticleInstancedMixin extends Particle {
         if (!InstancedParticlePipelines.isExtractionEnabled()) {
             return;
         }
+        // Only intercept the exact base QuadParticleRenderState class; wrapper subclasses such as
+        // overflowparticles' BlendingRenderState (custom blendMode != 0) and ParticlePreview$Collector
+        // must fall through to vanilla extractRotatedQuad so they submit into their own state.
+        if (state == null || state.getClass() != QuadParticleRenderState.class) {
+            return;
+        }
         if (!(state instanceof InstancedQuadParticleStateAccess access)) {
             return;
         }
@@ -104,6 +111,14 @@ public abstract class SingleQuadParticleInstancedMixin extends Particle {
         }
 
         float size = this.getQuadSize(partialTick);
+        boolean overflowParticlesActive = OverflowParticlesCompat.isActive();
+        if (overflowParticlesActive) {
+            float opScale = OverflowParticlesCompat.sizeScaleOrNaNIfFallback(this);
+            if (!Float.isFinite(opScale)) {
+                return;
+            }
+            size *= opScale;
+        }
         // Preserve vanilla's exact `if (this.roll != 0.0F)` guard.
         float rollRadians = (this.roll != 0.0F) ? Mth.lerp(partialTick, this.oRoll, this.roll) : 0.0F;
         if (!Float.isFinite(size) || !Float.isFinite(rollRadians)) {
@@ -117,6 +132,9 @@ public abstract class SingleQuadParticleInstancedMixin extends Particle {
 
         int argb = ARGB.colorFromFloat(this.alpha, this.rCol, this.gCol, this.bCol);
         int packedLight = this.getLightCoords(partialTick);
+        if (overflowParticlesActive) {
+            packedLight = OverflowParticlesCompat.adjustPackedLight(packedLight);
+        }
 
         boolean accepted = access.borealium$instancedBuckets().tryAdd(
                 layer,

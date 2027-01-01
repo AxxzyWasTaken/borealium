@@ -109,6 +109,57 @@ final class HudTextMixinCompatTest {
         }
     }
 
+    @Test
+    void tekstStandsDownFontPreparedTextCacheWhileKeepingReloadHooksAndStandaloneCacheActive() {
+        Set<String> standalone = Set.of("sodium");
+        Set<String> tekstOnly = Set.of(BorealiumMixinPlugin.TEKST_MOD_ID);
+        Set<String> oneClientWithTekst = Set.of("sodium", "polydium", "gnetum", "tekst");
+
+        String fontCacheMixin = BASE + ".FontPreparedTextCacheMixin";
+        String fontManagerMixin = BASE + ".FontManagerCacheInvalidateMixin";
+        String fontEpochMixin = BASE + ".MinecraftFontEpochMixin";
+
+        // Standalone keeps FontPreparedTextCacheMixin active
+        assertTrue(BorealiumMixinPlugin.shouldApplyMixin(fontCacheMixin, standalone::contains));
+        assertTrue(BorealiumMixinPlugin.shouldApplyMixin(fontManagerMixin, standalone::contains));
+        assertTrue(BorealiumMixinPlugin.shouldApplyMixin(fontEpochMixin, standalone::contains));
+
+        // Tekst stands down FontPreparedTextCacheMixin only; reload/epoch hooks stay ON
+        assertFalse(BorealiumMixinPlugin.shouldApplyMixin(fontCacheMixin, tekstOnly::contains),
+                "FontPreparedTextCacheMixin must stand down when tekst is loaded");
+        assertFalse(BorealiumMixinPlugin.shouldApplyMixin(fontCacheMixin, oneClientWithTekst::contains),
+                "FontPreparedTextCacheMixin must stand down in OneClient+tekst pack");
+        assertTrue(BorealiumMixinPlugin.shouldApplyMixin(fontManagerMixin, tekstOnly::contains),
+                "FontManagerCacheInvalidateMixin must stay ON under tekst (also invalidates lightmap cache)");
+        assertTrue(BorealiumMixinPlugin.shouldApplyMixin(fontEpochMixin, tekstOnly::contains),
+                "MinecraftFontEpochMixin must stay ON under tekst");
+
+        try {
+            ModCompatMatrix withTekst = ModCompatMatrix.detect(probeFor(Set.of("sodium", "polydium", "tekst")), () -> false);
+            assertTrue(withTekst.tekstDetected());
+            assertTrue(withTekst.companionMods().contains(ModCompatMatrix.MOD_TEKST));
+            assertEquals(Boolean.TRUE, withTekst.snapshotMap().get(ModCompatMatrix.MOD_TEKST));
+
+            ModCompatMatrix.setInstanceForTesting(withTekst);
+            assertTrue(ModCompatMatrix.hasTekst());
+            assertTrue(ModCompatMatrix.hasTekstSafe());
+            assertFalse(HudTextConfig.isPreparedTextCacheEnabled(),
+                    "Runtime Prepared-Text cache config must yield when tekst is detected");
+
+            ModCompatMatrix withoutTekst = ModCompatMatrix.detect(probeFor(Set.of("sodium")), () -> false);
+            assertFalse(withoutTekst.tekstDetected());
+            assertEquals(Boolean.FALSE, withoutTekst.snapshotMap().get(ModCompatMatrix.MOD_TEKST));
+
+            ModCompatMatrix.setInstanceForTesting(withoutTekst);
+            assertFalse(ModCompatMatrix.hasTekst());
+            assertFalse(ModCompatMatrix.hasTekstSafe());
+            assertTrue(HudTextConfig.isPreparedTextCacheEnabled(),
+                    "Runtime Prepared-Text cache must remain active for standalone users");
+        } finally {
+            ModCompatMatrix.setInstanceForTesting(null);
+        }
+    }
+
     private static ModCompatMatrix.ModProbe probeFor(Set<String> loaded) {
         return new ModCompatMatrix.ModProbe() {
             @Override

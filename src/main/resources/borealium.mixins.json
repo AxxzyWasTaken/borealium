@@ -38,6 +38,7 @@
     "p2uma.SDLEventHandlerMixin",
     "p2uma.GlyphRenderStateMixin",
     "p2uma.WaylandWindowContentTypeMixin",
+    "p2uma.MinecraftWaylandPresentSyncMixin",
     "p2sched.ChunkBuilderClusterMixin",
     "p2sched.ChunkBuilderWorkerClusterMixin",
     "p2sched.ChunkJobQueueShutdownMixin",

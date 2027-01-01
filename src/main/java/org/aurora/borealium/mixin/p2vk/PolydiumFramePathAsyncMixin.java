@@ -34,7 +34,14 @@ public abstract class PolydiumFramePathAsyncMixin {
     @Inject(method = "beginFrame(Z)Z", at = @At("HEAD"), cancellable = true, require = 0)
     private static void borealium$keepPresentAsyncBeginFrame(
             boolean eligible, CallbackInfoReturnable<Boolean> cir) {
-        if (PolydiumPresentAsyncPolicy.isEnabled()) {
+        boolean keepAsync = PolydiumPresentAsyncPolicy.isEnabled();
+        if (PolydiumPresentAsyncPolicy.shouldPauseAsyncPresentForBeginFrame()) {
+            frameEligible = eligible;
+            frameUsesWorker = false;
+            cir.setReturnValue(false);
+            return;
+        }
+        if (keepAsync) {
             worker = eligible;
             frameEligible = eligible;
             frameUsesWorker = eligible;
@@ -45,7 +52,8 @@ public abstract class PolydiumFramePathAsyncMixin {
     @Inject(method = "nextFrameAcquiresEarly(Z)Z", at = @At("HEAD"), cancellable = true, require = 0)
     private static void borealium$keepPresentAsyncNextFrameAcquiresEarly(
             boolean eligible, CallbackInfoReturnable<Boolean> cir) {
-        if (PolydiumPresentAsyncPolicy.isEnabled()) {
+        if (PolydiumPresentAsyncPolicy.isEnabled()
+                || PolydiumPresentAsyncPolicy.isAsyncPresentPaused()) {
             cir.setReturnValue(false);
         }
     }
