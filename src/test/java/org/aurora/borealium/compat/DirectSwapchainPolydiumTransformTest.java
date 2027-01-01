@@ -89,6 +89,8 @@ final class DirectSwapchainPolydiumTransformTest {
                 {encoder, "<init>", "AdaptiveInFlightPolicy.startupEncoderRingDepth"},
                 {encoder, "submit", "AdaptiveInFlightPolicy.selectInFlightLag"},
                 {"net.minecraft.client.renderer.MappableRingBuffer", "<init>", "AdaptiveInFlightPolicy.startupMappableRingBufferSlots"},
+                {"net.minecraft.client.renderer.MappableRingBuffer", "rotate", "AdaptiveInFlightPolicy.startupMappableRingBufferSlots"},
+                {"net.minecraft.client.renderer.MappableRingBuffer", "close", "AdaptiveInFlightPolicy.startupMappableRingBufferSlots"},
                 {renderPass, "setPipeline", "VulkanRenderPass.vk2$selectDirectPipeline"},
                 {renderPass, "<init>", "DirectSwapchainFlip.viewportY"},
                 {renderPass, "enableScissor", "DirectSwapchainFlip.rectY"},
