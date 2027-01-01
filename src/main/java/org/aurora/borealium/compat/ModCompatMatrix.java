@@ -354,7 +354,8 @@ public final class ModCompatMatrix {
 
     /**
      * Returns {@code true} iff Mode 2 full Vulkan 1.4 TBDR takeover
-     * ({@code -Dborealium.polydiumVulkanTakeover=true}) is active on an audited Polydium release.
+     * (default enabled unless {@code -Dborealium.polydiumVulkanTakeover=false}) is active on an
+     * audited Polydium release.
      */
     public boolean isPolydiumVulkanTakeoverActive() {
         return PolydiumCoexistPolicy.isVulkanTakeoverActive(

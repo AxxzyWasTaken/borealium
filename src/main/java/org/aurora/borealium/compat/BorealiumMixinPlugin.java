@@ -242,9 +242,10 @@ public final class BorealiumMixinPlugin implements IMixinConfigPlugin {
     );
 
     /**
-     * Borealium Vulkan 1.4 TBDR + ABI v2 command-stream mixins that stand down in Mode 1 (default
-     * additive coexistence, where Polydium owns the Vulkan command-encoder / deferral core) and
-     * unlock cleanly in Mode 2 ({@code -Dborealium.polydiumVulkanTakeover=true}).
+     * Borealium Vulkan 1.4 TBDR + ABI v2 command-stream mixins that are active by default in
+     * Mode 2 ({@code -Dborealium.polydiumVulkanTakeover=true}, default) and stand down cleanly
+     * when opted out to Mode 1 ({@code -Dborealium.polydiumVulkanTakeover=false}, where Polydium
+     * owns the Vulkan command-encoder / deferral core).
      */
     private static final Set<String> POLYDIUM_MODE2_VULKAN_SUFFIXES = Set.of(
             ".p2vk.DrawBackendMixin",

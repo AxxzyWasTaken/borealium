@@ -33,7 +33,15 @@ import java.util.function.Predicate;
  * ({@value #AUDITED_POLYDIUM_VERSION}) is loaded alongside MixinSquared and
  * {@code borealium.json enabled=true}:
  * <ul>
- *   <li><b>Mode 1 — Strictly Additive (default, {@code -Dborealium.polydiumVulkanTakeover=false}):</b>
+ *   <li><b>Mode 2 — Full Vulkan 1.4 TBDR Takeover (default, {@code -Dborealium.polydiumVulkanTakeover=true}):</b>
+ *       Cancels 26 audited Polydium Vulkan command-encoder / deferral / layout / bind-skip /
+ *       descriptor / lazy-transient mixins plus {@code MixinSpirvCache} (and conditional 5 particle
+ *       mixins), unlocking Borealium's full Vulkan 1.4 TBDR coalescer, optimal attachment layouts,
+ *       cross-pass state cache, VK 1.4 core push descriptors, and ARM64 ABI v2 native command
+ *       stream while keeping Polydium's 6 {@code PresentThread} mixins, {@code VMA},
+ *       {@code VkPipelineCache}, background destroy, {@code MixinIndirectTerrainDraws}, and
+ *       {@code StagedVertexDirectCopy} intact.</li>
+ *   <li><b>Mode 1 — Strictly Additive (opt-out kill switch, {@code -Dborealium.polydiumVulkanTakeover=false}):</b>
  *       Preserves 100% of Polydium's TBDR Vulkan core ({@code MixinVulkanDeferral},
  *       {@code MixinVulkanBlitLayout}, {@code MixinVulkanSampledAttachment},
  *       {@code MixinVulkanLegacy*}, {@code PresentThread}, {@code VMA}, {@code VkPipelineCache})
@@ -45,14 +53,6 @@ import java.util.function.Predicate;
  *       ({@code VulkanGpuSurfaceVk2Mixin} Sync2 blit stage narrowing, {@code MappedStagingBufferMixin},
  *       {@code VKIndirectContextMixin}, {@code WaylandWindowContentTypeMixin}, FP16 shaders, CPU
  *       frame opts, and cluster scheduling) on top.</li>
- *   <li><b>Mode 2 — Full Vulkan 1.4 TBDR Takeover ({@code -Dborealium.polydiumVulkanTakeover=true}):</b>
- *       Cancels 26 audited Polydium Vulkan command-encoder / deferral / layout / bind-skip /
- *       descriptor / lazy-transient mixins plus {@code MixinSpirvCache} (and conditional 5 particle
- *       mixins), unlocking Borealium's full Vulkan 1.4 TBDR coalescer, optimal attachment layouts,
- *       cross-pass state cache, VK 1.4 core push descriptors, and ARM64 ABI v2 native command
- *       stream while keeping Polydium's 6 {@code PresentThread} mixins, {@code VMA},
- *       {@code VkPipelineCache}, background destroy, {@code MixinIndirectTerrainDraws}, and
- *       {@code StagedVertexDirectCopy} intact.</li>
  *   <li><b>Opt-In Occlusion Takeover ({@code -Dborealium.polydiumOcclusionTakeover=true}):</b>
  *       Independently works in either Mode 1 or Mode 2 (when native NEON Hi-Z is available and
  *       {@code phase2SoftwareHiZ=true}), cancelling Polydium's 13 {@code OcclusionCuller} mixins
@@ -61,7 +61,7 @@ import java.util.function.Predicate;
  * </ul></p>
  */
 public final class PolydiumCoexistPolicy {
-    /** System property to enable Mode 2 full Vulkan 1.4 TBDR takeover (default {@code false} = Mode 1 additive). */
+    /** System property controlling Mode 2 full Vulkan 1.4 TBDR takeover (default {@code true}; set {@code false} to opt out to Mode 1 additive). */
     public static final String SYSPROP_TAKEOVER = "borealium.polydiumVulkanTakeover";
 
     /** Escape hatch to disable even Mode 1 strictly-additive Polydium coexistence (default {@code true}). */
@@ -222,8 +222,8 @@ public final class PolydiumCoexistPolicy {
     private PolydiumCoexistPolicy() {}
 
     /**
-     * Returns {@code true} iff Mode 2 full Vulkan 1.4 TBDR takeover is requested via
-     * {@code -Dborealium.polydiumVulkanTakeover=true} (default {@code false} = Mode 1 additive).
+     * Returns {@code true} unless Mode 2 full Vulkan 1.4 TBDR takeover is explicitly opted out via
+     * {@code -Dborealium.polydiumVulkanTakeover=false} (default {@code true} = Mode 2 takeover).
      */
     public static boolean isTakeoverPropertyEnabled() {
         Boolean override = takeoverOverrideForTesting;
@@ -231,7 +231,10 @@ public final class PolydiumCoexistPolicy {
             return override;
         }
         String raw = System.getProperty(SYSPROP_TAKEOVER);
-        return raw != null && Boolean.parseBoolean(raw.trim());
+        if (raw == null || raw.isBlank()) {
+            return true;
+        }
+        return Boolean.parseBoolean(raw.trim());
     }
 
     /**
@@ -464,7 +467,7 @@ public final class PolydiumCoexistPolicy {
         if (!isBaseCoexistEligible(isModLoaded, versionLookup)) {
             return false;
         }
-        return isAdditivePropertyEnabled() || isTakeoverPropertyEnabled();
+        return isAdditivePropertyEnabled();
     }
 
     public static boolean isAdditiveCoexistActive(Predicate<String> isModLoaded) {
@@ -473,14 +476,14 @@ public final class PolydiumCoexistPolicy {
 
     /**
      * Returns {@code true} iff Mode 2 full Vulkan 1.4 TBDR takeover is active
-     * ({@code -Dborealium.polydiumVulkanTakeover=true} + audited Polydium + MixinSquared +
-     * {@code borealium.json enabled=true}).
+     * (default enabled unless {@code -Dborealium.polydiumVulkanTakeover=false}, plus audited
+     * Polydium + MixinSquared + {@code borealium.json enabled=true}).
      */
     public static boolean isVulkanTakeoverActive(
             Predicate<String> isModLoaded,
             Function<String, Optional<String>> versionLookup
     ) {
-        return isTakeoverPropertyEnabled() && isBaseCoexistEligible(isModLoaded, versionLookup);
+        return isTakeoverPropertyEnabled() && isAdditiveCoexistActive(isModLoaded, versionLookup);
     }
 
     public static boolean isVulkanTakeoverActive(Predicate<String> isModLoaded) {
@@ -705,7 +708,7 @@ public final class PolydiumCoexistPolicy {
             return "Borealium: Polydium surgical coexistence inactive (borealium.json enabled=false; "
                     + "preserving Polydium Vulkan stack)";
         }
-        if (!isAdditivePropertyEnabled() && !isTakeoverPropertyEnabled()) {
+        if (!isAdditivePropertyEnabled()) {
             return "Borealium: Polydium surgical additive coexistence disabled (-D" + SYSPROP_ADDITIVE
                     + "=false; standing down additive Borealium blit/staging/indirect/particle/SPIR-V hooks)";
         }

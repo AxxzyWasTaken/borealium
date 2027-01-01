@@ -107,11 +107,13 @@ class PolydiumVulkanCoexistenceTest {
         Function<String, Optional<String>> versions = versionOf(AUDITED_VER);
         PolydiumVulkanMixinCanceller canceller = new PolydiumVulkanMixinCanceller(mods, versions);
 
-        // Mode 1 (default): cancels MixinSpirvCache (1) + particle extraction (5) = 6 mixins; 0 Vulkan core, 0 occlusion
+        // Mode 2 (default): cancels 26 Vulkan + 1 MixinSpirvCache + 5 particle extraction = 32 mixins; 0 occlusion
+        assertTrue(PolydiumCoexistPolicy.isTakeoverPropertyEnabled(),
+                "polydiumVulkanTakeover must default to true (Mode 2)");
         String preInitStatus = PolydiumCoexistPolicy.formatStatusLine(true, true, AUDITED_VER, mods);
-        assertTrue(preInitStatus.contains("Mode 1 surgical additive coexistence active"),
+        assertTrue(preInitStatus.contains("Mode 2 Vulkan 1.4 TBDR takeover active"),
                 "Unexpected pre-init status line: " + preInitStatus);
-        assertTrue(preInitStatus.contains("planned 6 Polydium mixins [core=0, spirv=1, occlusion=0, particles=5]; 0 cancelled at init"),
+        assertTrue(preInitStatus.contains("planned 32 Polydium mixins [core=26, spirv=1, occlusion=0, particles=5]; 0 cancelled at init"),
                 "Unexpected pre-init status line: " + preInitStatus);
 
         assertEquals(1, PolydiumCoexistPolicy.CANCELLED_SPIRV_CACHE_MIXINS.size());
@@ -120,24 +122,25 @@ class PolydiumVulkanCoexistenceTest {
         assertEquals(5, PolydiumCoexistPolicy.CANCELLED_PARTICLE_EXTRACT_MIXINS.size());
         assertEquals(45, PolydiumCoexistPolicy.ALL_CANCELLED_MIXINS.size());
 
-        // Mode 1 cancels ONLY MixinSpirvCache + 5 particle extraction mixins
+        // Mode 2 (default) cancels MixinSpirvCache (1) + 5 particle extraction + 26 Vulkan core = 32 mixins
+        assertEquals(32, PolydiumCoexistPolicy.plannedCancelCount(mods, versions));
         for (String mixin : PolydiumCoexistPolicy.CANCELLED_SPIRV_CACHE_MIXINS) {
             assertTrue(canceller.shouldCancel(List.of("com.example.Target"), mixin),
-                    "Expected cancelled MixinSpirvCache in Mode 1: " + mixin);
+                    "Expected cancelled MixinSpirvCache in Mode 2 default: " + mixin);
         }
         for (String mixin : PolydiumCoexistPolicy.CANCELLED_PARTICLE_EXTRACT_MIXINS) {
             assertTrue(canceller.shouldCancel(List.of("com.example.Target"), mixin),
-                    "Expected cancelled particle mixin in Mode 1: " + mixin);
+                    "Expected cancelled particle mixin in Mode 2 default: " + mixin);
         }
         for (String mixin : PolydiumCoexistPolicy.CANCELLED_VULKAN_MIXINS) {
-            assertFalse(canceller.shouldCancel(List.of("com.example.Target"), mixin),
-                    "Mode 1 must NOT cancel Polydium Vulkan core mixin: " + mixin);
+            assertTrue(canceller.shouldCancel(List.of("com.example.Target"), mixin),
+                    "Mode 2 default must cancel Polydium Vulkan core mixin: " + mixin);
         }
         for (String mixin : PolydiumCoexistPolicy.CANCELLED_OCCLUSION_MIXINS) {
             assertFalse(canceller.shouldCancel(List.of("com.example.Target"), mixin),
-                    "Mode 1 without occlusion opt-in must NOT cancel Polydium occlusion mixin: " + mixin);
+                    "Mode 2 without occlusion opt-in must NOT cancel Polydium occlusion mixin: " + mixin);
         }
-        assertEquals(6, PolydiumCoexistPolicy.cancelledMixinCount());
+        assertEquals(32, PolydiumCoexistPolicy.cancelledMixinCount());
 
         // Always-preserved mixins (in BOTH Mode 1 and Mode 2): PresentThread, VMA, bg vertex copy,
         // fence-poll skip, persistent ring, checkpoints off, VkPipelineCache, bg destroy, indirect
@@ -190,29 +193,38 @@ class PolydiumVulkanCoexistenceTest {
         for (String kept : alwaysPreserved) {
             assertFalse(
                     canceller.shouldCancel(List.of("com.example.Target"), kept),
-                    "Must NOT cancel preserved mixin in Mode 1: " + kept
+                    "Must NOT cancel always-preserved mixin in Mode 2 default: " + kept
             );
         }
 
-        // Mode 2 (-Dborealium.polydiumVulkanTakeover=true): cancels 26 Vulkan + 1 SpirvCache + 5 particles = 32 mixins
-        PolydiumCoexistPolicy.setTakeoverOverrideForTesting(true);
-        assertEquals(32, PolydiumCoexistPolicy.plannedCancelCount(mods, versions));
-        for (String mixin : PolydiumCoexistPolicy.CANCELLED_VULKAN_MIXINS) {
+        // Explicit Mode 1 opt-out (-Dborealium.polydiumVulkanTakeover=false): cancels ONLY 1 SpirvCache + 5 particles = 6 mixins
+        PolydiumCoexistPolicy.setTakeoverOverrideForTesting(false);
+        assertEquals(6, PolydiumCoexistPolicy.plannedCancelCount(mods, versions));
+        for (String mixin : PolydiumCoexistPolicy.CANCELLED_SPIRV_CACHE_MIXINS) {
             assertTrue(canceller.shouldCancel(List.of("com.example.Target"), mixin),
-                    "Mode 2 must cancel Polydium Vulkan mixin: " + mixin);
+                    "Expected cancelled MixinSpirvCache in Mode 1 opt-out: " + mixin);
+        }
+        for (String mixin : PolydiumCoexistPolicy.CANCELLED_PARTICLE_EXTRACT_MIXINS) {
+            assertTrue(canceller.shouldCancel(List.of("com.example.Target"), mixin),
+                    "Expected cancelled particle mixin in Mode 1 opt-out: " + mixin);
+        }
+        for (String mixin : PolydiumCoexistPolicy.CANCELLED_VULKAN_MIXINS) {
+            assertFalse(canceller.shouldCancel(List.of("com.example.Target"), mixin),
+                    "Mode 1 opt-out must NOT cancel Polydium Vulkan core mixin: " + mixin);
         }
         for (String kept : alwaysPreserved) {
             assertFalse(
                     canceller.shouldCancel(List.of("com.example.Target"), kept),
-                    "Must NOT cancel always-preserved mixin even in Mode 2: " + kept
+                    "Must NOT cancel preserved mixin in Mode 1 opt-out: " + kept
             );
         }
-        String mode2Status = PolydiumCoexistPolicy.formatStatusLine(true, true, AUDITED_VER, mods);
-        assertTrue(mode2Status.contains("Mode 2 Vulkan 1.4 TBDR takeover active"), mode2Status);
-        assertTrue(mode2Status.contains("planned 32 Polydium mixins [core=26, spirv=1, occlusion=0, particles=5]"),
-                mode2Status);
+        String mode1Status = PolydiumCoexistPolicy.formatStatusLine(true, true, AUDITED_VER, mods);
+        assertTrue(mode1Status.contains("Mode 1 surgical additive coexistence active"), mode1Status);
+        assertTrue(mode1Status.contains("planned 6 Polydium mixins [core=0, spirv=1, occlusion=0, particles=5]"),
+                mode1Status);
 
-        // Mode 2 + Occlusion takeover (-Dborealium.polydiumOcclusionTakeover=true): all 45 mixins cancelled
+        // Mode 2 (default) + Occlusion takeover (-Dborealium.polydiumOcclusionTakeover=true): all 45 mixins cancelled
+        PolydiumCoexistPolicy.setTakeoverOverrideForTesting(null);
         PolydiumCoexistPolicy.setOcclusionTakeoverOverrideForTesting(true);
         assertEquals(45, PolydiumCoexistPolicy.plannedCancelCount(mods, versions));
         for (String mixin : PolydiumCoexistPolicy.CANCELLED_OCCLUSION_MIXINS) {
@@ -255,18 +267,29 @@ class PolydiumVulkanCoexistenceTest {
         assertTrue(PolydiumCoexistPolicy.formatStatusLine(true, true, "1.6.0+26.3", mods)
                 .contains("outside audited surgical coexistence version (1.5.3)"));
 
-        // Explicit force-version override enables Mode 1 additive coexistence for testing newer versions
+        // Explicit force-version override enables Mode 2 takeover by default for testing newer versions
         PolydiumCoexistPolicy.setForceVersionOverrideForTesting(true);
         assertTrue(PolydiumCoexistPolicy.isAdditiveCoexistActive(mods, unauditedVer));
-        assertFalse(PolydiumCoexistPolicy.isVulkanTakeoverActive(mods, unauditedVer));
-        assertEquals(6, PolydiumCoexistPolicy.plannedCancelCount(mods, unauditedVer));
+        assertTrue(PolydiumCoexistPolicy.isVulkanTakeoverActive(mods, unauditedVer));
+        assertEquals(32, PolydiumCoexistPolicy.plannedCancelCount(mods, unauditedVer));
         assertTrue(BorealiumMixinPlugin.shouldApplyMixin(
                 "org.aurora.borealium.mixin.p2vk.VulkanGpuSurfaceVk2Mixin", mods, unauditedVer));
         assertTrue(BorealiumMixinPlugin.shouldApplyMixin(
                 "org.aurora.borealium.mixin.t4.MappedStagingBufferMixin", mods, unauditedVer));
         assertTrue(BorealiumMixinPlugin.shouldApplyMixin(
                 "org.aurora.borealium.mixin.t7.VKIndirectContextMixin", mods, unauditedVer));
-        // Core Mode 2 mixins stay stood down unless polydiumVulkanTakeover=true is explicitly set
+        assertTrue(BorealiumMixinPlugin.shouldApplyMixin(
+                "org.aurora.borealium.mixin.p2vk.VulkanDeviceVk2Mixin", mods, unauditedVer));
+        assertTrue(BorealiumMixinPlugin.shouldApplyMixin(
+                "org.aurora.borealium.mixin.p2vk.VulkanCommandEncoderVk2Mixin", mods, unauditedVer));
+
+        // Explicit opt-out (-Dborealium.polydiumVulkanTakeover=false) drops force-version down to Mode 1 additive
+        PolydiumCoexistPolicy.setTakeoverOverrideForTesting(false);
+        assertTrue(PolydiumCoexistPolicy.isAdditiveCoexistActive(mods, unauditedVer));
+        assertFalse(PolydiumCoexistPolicy.isVulkanTakeoverActive(mods, unauditedVer));
+        assertEquals(6, PolydiumCoexistPolicy.plannedCancelCount(mods, unauditedVer));
+        assertTrue(BorealiumMixinPlugin.shouldApplyMixin(
+                "org.aurora.borealium.mixin.p2vk.VulkanGpuSurfaceVk2Mixin", mods, unauditedVer));
         assertFalse(BorealiumMixinPlugin.shouldApplyMixin(
                 "org.aurora.borealium.mixin.p2vk.VulkanDeviceVk2Mixin", mods, unauditedVer));
         assertFalse(BorealiumMixinPlugin.shouldApplyMixin(
@@ -285,7 +308,7 @@ class PolydiumVulkanCoexistenceTest {
         GpuDrivenCaps.setStartupOptInForTesting(true);
 
         assertFalse(PolydiumCoexistPolicy.shouldCancelOcclusionMixins(mods, versions));
-        assertEquals(6, PolydiumCoexistPolicy.plannedCancelCount(mods, versions)); // 0 core + 1 spirv + 0 occ + 5 particles
+        assertEquals(32, PolydiumCoexistPolicy.plannedCancelCount(mods, versions)); // 26 core + 1 spirv + 0 occ + 5 particles
         assertFalse(BorealiumMixinPlugin.shouldApplyMixin(
                 "org.aurora.borealium.mixin.p2hiz.DefaultChunkRendererP2HiZMixin", mods, versions));
         assertFalse(BorealiumMixinPlugin.shouldApplyMixin(
@@ -296,15 +319,17 @@ class PolydiumVulkanCoexistenceTest {
         ModCompatMatrix matrix = ModCompatMatrix.detect(probeOf(AUDITED_VER, "sodium", "polydium", "mixinsquared"), () -> false);
         ModCompatMatrix.setInstanceForTesting(matrix);
         assertTrue(matrix.isPolydiumAdditiveCoexistActive());
-        assertFalse(matrix.isPolydiumVulkanTakeoverActive());
+        assertTrue(matrix.isPolydiumVulkanTakeoverActive());
         assertFalse(matrix.isPolydiumOcclusionTakeoverActive());
         assertTrue(matrix.isPolydiumSpirvCacheCancelled());
         assertTrue(matrix.isPolydiumParticleTakeoverActive());
         assertFalse(SoftwareHiZController.isEnabled(),
                 "SoftwareHiZController must stay disabled when Polydium retains its 13 occlusion mixins");
 
-        // Opt-in occlusion takeover in Mode 1 unlocks p2hiz.* (cancels 13 occlusion mixins) while keeping gpudriven.* off
+        // Opt-in occlusion takeover in Mode 1 opt-out unlocks p2hiz.* (cancels 13 occlusion mixins) while keeping gpudriven.* off
+        PolydiumCoexistPolicy.setTakeoverOverrideForTesting(false);
         PolydiumCoexistPolicy.setOcclusionTakeoverOverrideForTesting(true);
+        assertFalse(matrix.isPolydiumVulkanTakeoverActive());
         assertTrue(PolydiumCoexistPolicy.shouldCancelOcclusionMixins(mods, versions));
         assertEquals(19, PolydiumCoexistPolicy.plannedCancelCount(mods, versions)); // 0 core + 1 spirv + 13 occ + 5 particles
         assertTrue(BorealiumMixinPlugin.shouldApplyMixin(
@@ -313,8 +338,8 @@ class PolydiumVulkanCoexistenceTest {
                 "org.aurora.borealium.mixin.gpudriven.DefaultChunkRendererGpuDrivenMixin", mods, versions));
         assertTrue(matrix.isPolydiumOcclusionTakeoverActive());
 
-        // Mode 2 + Occlusion takeover unlocks BOTH p2hiz.* AND gpudriven.*
-        PolydiumCoexistPolicy.setTakeoverOverrideForTesting(true);
+        // Mode 2 (default) + Occlusion takeover unlocks BOTH p2hiz.* AND gpudriven.*
+        PolydiumCoexistPolicy.setTakeoverOverrideForTesting(null);
         assertEquals(45, PolydiumCoexistPolicy.plannedCancelCount(mods, versions));
         assertTrue(BorealiumMixinPlugin.shouldApplyMixin(
                 "org.aurora.borealium.mixin.p2hiz.DefaultChunkRendererP2HiZMixin", mods, versions));
@@ -364,13 +389,42 @@ class PolydiumVulkanCoexistenceTest {
         assertTrue(PolydiumCoexistPolicy.isCancellerRegistered(),
                 "Production no-arg constructor must mark MixinSquared canceller as registered");
 
+        // Verify real system property default=true and explicit =false opt-out kill switch
+        String prevTakeoverProp = System.getProperty(PolydiumCoexistPolicy.SYSPROP_TAKEOVER);
+        try {
+            System.clearProperty(PolydiumCoexistPolicy.SYSPROP_TAKEOVER);
+            assertTrue(PolydiumCoexistPolicy.isTakeoverPropertyEnabled(),
+                    "Unset -Dborealium.polydiumVulkanTakeover must default to true");
+
+            System.setProperty(PolydiumCoexistPolicy.SYSPROP_TAKEOVER, "   ");
+            assertTrue(PolydiumCoexistPolicy.isTakeoverPropertyEnabled(),
+                    "Blank -Dborealium.polydiumVulkanTakeover must default to true");
+
+            System.setProperty(PolydiumCoexistPolicy.SYSPROP_TAKEOVER, "true");
+            assertTrue(PolydiumCoexistPolicy.isTakeoverPropertyEnabled());
+
+            System.setProperty(PolydiumCoexistPolicy.SYSPROP_TAKEOVER, "false");
+            assertFalse(PolydiumCoexistPolicy.isTakeoverPropertyEnabled(),
+                    "Explicit -Dborealium.polydiumVulkanTakeover=false must opt out to Mode 1");
+
+            System.setProperty(PolydiumCoexistPolicy.SYSPROP_TAKEOVER, " FALSE ");
+            assertFalse(PolydiumCoexistPolicy.isTakeoverPropertyEnabled());
+        } finally {
+            if (prevTakeoverProp == null) {
+                System.clearProperty(PolydiumCoexistPolicy.SYSPROP_TAKEOVER);
+            } else {
+                System.setProperty(PolydiumCoexistPolicy.SYSPROP_TAKEOVER, prevTakeoverProp);
+            }
+        }
+
         PolydiumCoexistPolicy.setAdditiveCoexistOverrideForTesting(false);
-        PolydiumCoexistPolicy.setTakeoverOverrideForTesting(false);
         PolydiumVulkanMixinCanceller canceller = new PolydiumVulkanMixinCanceller(withBoth, versions);
         for (String mixin : PolydiumCoexistPolicy.ALL_CANCELLED_MIXINS) {
             assertFalse(canceller.shouldCancel(List.of("com.example.Target"), mixin));
         }
         assertEquals(0, PolydiumCoexistPolicy.cancelledMixinCount());
+        assertFalse(PolydiumCoexistPolicy.isVulkanTakeoverActive(withBoth, versions),
+                "Disabling additive coexistence escape hatch must also disable Mode 2 takeover");
         assertTrue(PolydiumCoexistPolicy.formatStatusLine(true, true, AUDITED_VER, withBoth).contains("disabled"));
 
         // borealium.json enabled=false cleanly disables both Mode 1 and Mode 2 so Polydium Vulkan runs intact
@@ -411,7 +465,10 @@ class PolydiumVulkanCoexistenceTest {
                 );
             }
             assertEquals(0, PolydiumCoexistPolicy.cancelledMixinCount()); // particle mixins not cancelled
-            assertEquals(1, PolydiumCoexistPolicy.plannedCancelCount(mods, versions)); // only MixinSpirvCache planned
+            assertEquals(27, PolydiumCoexistPolicy.plannedCancelCount(mods, versions)); // 1 MixinSpirvCache + 26 Mode 2 Vulkan
+            PolydiumCoexistPolicy.setTakeoverOverrideForTesting(false);
+            assertEquals(1, PolydiumCoexistPolicy.plannedCancelCount(mods, versions)); // Mode 1 opt-out: only MixinSpirvCache
+            PolydiumCoexistPolicy.setTakeoverOverrideForTesting(null);
             assertFalse(
                     BorealiumMixinPlugin.shouldApplyMixin(
                             "org.aurora.borealium.mixin.particles.SingleQuadParticleInstancedMixin", mods, versions),
@@ -478,10 +535,11 @@ class PolydiumVulkanCoexistenceTest {
                 "org.aurora.borealium.mixin.p2uma.StagedVertexBufferMixin"
         );
         Predicate<String> standaloneSodium = id -> id.equals("sodium");
+        // Default (Mode 2): Mode 2 mixins unlock alongside Polydium; always-stood-down stay off
         for (String m : mode2UnlockedMixins) {
-            assertFalse(
+            assertTrue(
                     BorealiumMixinPlugin.shouldApplyMixin(m, takeoverMods, versions),
-                    "Mode 2 mixin must stand down in Mode 1 default: " + m
+                    "Mode 2 mixin must unlock by default under audited Polydium: " + m
             );
             assertTrue(
                     BorealiumMixinPlugin.shouldApplyMixin(m, standaloneSodium, versions),
@@ -490,24 +548,24 @@ class PolydiumVulkanCoexistenceTest {
         }
         for (String m : alwaysStoodDownUnderPolydium) {
             assertFalse(BorealiumMixinPlugin.shouldApplyMixin(m, takeoverMods, versions),
-                    "PresentThread/StagedVertex mixin must stand down in Mode 1: " + m);
+                    "PresentThread/StagedVertex mixin must stand down in Mode 2 default: " + m);
             assertTrue(BorealiumMixinPlugin.shouldApplyMixin(m, standaloneSodium, versions),
                     "PresentThread/StagedVertex mixin must remain active standalone: " + m);
         }
 
-        // Switch to Mode 2 (-Dborealium.polydiumVulkanTakeover=true): Mode 2 mixins unlock, always-stood-down stay off
-        PolydiumCoexistPolicy.setTakeoverOverrideForTesting(true);
+        // Explicit opt-out to Mode 1 (-Dborealium.polydiumVulkanTakeover=false): Mode 2 mixins stand down cleanly
+        PolydiumCoexistPolicy.setTakeoverOverrideForTesting(false);
         for (String m : mode2UnlockedMixins) {
-            assertTrue(BorealiumMixinPlugin.shouldApplyMixin(m, takeoverMods, versions),
-                    "Mode 2 mixin must unlock when polydiumVulkanTakeover=true: " + m);
+            assertFalse(BorealiumMixinPlugin.shouldApplyMixin(m, takeoverMods, versions),
+                    "Mode 2 mixin must stand down when polydiumVulkanTakeover=false: " + m);
         }
         for (String m : alwaysStoodDownUnderPolydium) {
             assertFalse(BorealiumMixinPlugin.shouldApplyMixin(m, takeoverMods, versions),
-                    "PresentThread/StagedVertex mixin must stay stood down even in Mode 2: " + m);
+                    "PresentThread/StagedVertex mixin must stay stood down in Mode 1 opt-out: " + m);
         }
         assertTrue(BorealiumMixinPlugin.shouldApplyMixin(
                 "org.aurora.borealium.mixin.p2uma.WaylandWindowContentTypeMixin", takeoverMods, versions));
-        PolydiumCoexistPolicy.setTakeoverOverrideForTesting(false);
+        PolydiumCoexistPolicy.setTakeoverOverrideForTesting(null);
 
         // Non-Vulkan Polydium duplicates + 4 redundant cpuopt mixins stay STOOD DOWN under Polydium
         List<String> keptStoodDown = List.of(
@@ -566,14 +624,16 @@ class PolydiumVulkanCoexistenceTest {
         assertTrue(coexistMatrix.mixinSquaredDetected());
         assertTrue(coexistMatrix.isPolydiumAdditiveCoexistActive());
         assertTrue(coexistMatrix.isPolydiumParticleTakeoverActive());
-        // Mode 1 (default): Core Vulkan + Occlusion stay with Polydium; MixinSpirvCache is cancelled so Borealium's driver-keyed SPIR-V disk cache runs!
-        assertFalse(coexistMatrix.isPolydiumVulkanTakeoverActive());
+        // Mode 2 (default): Borealium owns Vulkan (isPolydiumLegacyVulkanActive == false), while
+        // Occlusion stays with Polydium until polydiumOcclusionTakeover=true is set, and
+        // MixinSpirvCache is cancelled so Borealium's driver-keyed SPIR-V disk cache runs.
+        assertTrue(coexistMatrix.isPolydiumVulkanTakeoverActive());
         assertFalse(coexistMatrix.isPolydiumOcclusionTakeoverActive());
         assertTrue(coexistMatrix.isPolydiumSpirvCacheCancelled());
-        assertTrue(coexistMatrix.isPolydiumLegacyVulkanActive());
-        assertTrue(ModCompatMatrix.shouldDeferRenderPearlVulkanHooks());
-        assertTrue(RenderOptConfig.isPolydiumLegacyVulkanActiveSafe());
-        assertFalse(TileLocalOitCaps.shouldRequestFeatureSet());
+        assertFalse(coexistMatrix.isPolydiumLegacyVulkanActive());
+        assertFalse(ModCompatMatrix.shouldDeferRenderPearlVulkanHooks());
+        assertFalse(RenderOptConfig.isPolydiumLegacyVulkanActiveSafe());
+        assertTrue(TileLocalOitCaps.shouldRequestFeatureSet());
         assertTrue(Shader2Caps.isSpirvDiskCacheEnabled());
 
         GpuDrivenCaps.setStartupOptInForTesting(true);
@@ -581,25 +641,31 @@ class PolydiumVulkanCoexistenceTest {
         GpuDrivenCaps.setDrawIndirectCountForTesting(true);
         GpuDrivenCaps.setRequiredMixinsAppliedForTesting(true);
         assertFalse(GpuDrivenCaps.shouldRequestDrawIndirectCountFeatureSet());
-        assertFalse(GpuDrivenCaps.isGpuDrivenActive());
+        assertFalse(GpuDrivenCaps.isGpuDrivenActive(), "GpuDrivenCaps requires both Mode 2 AND occlusion takeover");
         assertFalse(GpuDrivenCaps.shouldTrackSectionMetadata());
         assertFalse(SoftwareHiZController.isEnabled());
 
-        // Mode 2 (polydiumVulkanTakeover=true): Borealium owns Vulkan (isPolydiumLegacyVulkanActive == false),
-        // while Occlusion stays with Polydium until polydiumOcclusionTakeover=true is also set
-        PolydiumCoexistPolicy.setTakeoverOverrideForTesting(true);
-        assertTrue(coexistMatrix.isPolydiumVulkanTakeoverActive());
-        assertFalse(coexistMatrix.isPolydiumLegacyVulkanActive());
-        assertFalse(ModCompatMatrix.shouldDeferRenderPearlVulkanHooks());
-        assertTrue(Shader2Caps.isSpirvDiskCacheEnabled());
-        assertFalse(GpuDrivenCaps.isGpuDrivenActive(), "GpuDrivenCaps requires both Mode 2 AND occlusion takeover");
-
-        // Mode 2 + Occlusion takeover: GpuDrivenCaps unlocks
+        // Mode 2 (default) + Occlusion takeover: GpuDrivenCaps unlocks
         PolydiumCoexistPolicy.setOcclusionTakeoverOverrideForTesting(true);
         assertTrue(coexistMatrix.isPolydiumOcclusionTakeoverActive());
         assertTrue(GpuDrivenCaps.shouldRequestDrawIndirectCountFeatureSet());
         assertTrue(GpuDrivenCaps.isGpuDrivenActive());
         assertTrue(GpuDrivenCaps.shouldTrackSectionMetadata());
+        PolydiumCoexistPolicy.setOcclusionTakeoverOverrideForTesting(null);
+
+        // Explicit Mode 1 opt-out (-Dborealium.polydiumVulkanTakeover=false): Core Vulkan + Occlusion stay with Polydium
+        PolydiumCoexistPolicy.setTakeoverOverrideForTesting(false);
+        assertTrue(coexistMatrix.isPolydiumAdditiveCoexistActive());
+        assertFalse(coexistMatrix.isPolydiumVulkanTakeoverActive());
+        assertTrue(coexistMatrix.isPolydiumLegacyVulkanActive());
+        assertTrue(ModCompatMatrix.shouldDeferRenderPearlVulkanHooks());
+        assertTrue(RenderOptConfig.isPolydiumLegacyVulkanActiveSafe());
+        assertFalse(TileLocalOitCaps.shouldRequestFeatureSet());
+        assertTrue(Shader2Caps.isSpirvDiskCacheEnabled());
+        assertFalse(GpuDrivenCaps.shouldRequestDrawIndirectCountFeatureSet());
+        assertFalse(GpuDrivenCaps.isGpuDrivenActive());
+        assertFalse(GpuDrivenCaps.shouldTrackSectionMetadata());
+        assertFalse(SoftwareHiZController.isEnabled());
 
         // Reset overrides
         PolydiumCoexistPolicy.setTakeoverOverrideForTesting(null);
@@ -667,7 +733,8 @@ class PolydiumVulkanCoexistenceTest {
                     ? fmj.substring(dependsIdx, suggestsIdx)
                     : fmj.substring(Math.max(0, dependsIdx));
             assertFalse(dependsBlock.contains("mixinsquared"), "mixinsquared must NOT be a hard dependency");
-            assertFalse(dependsBlock.contains("polydium"), "polydium must NOT be a hard dependency");
+            assertTrue(dependsBlock.contains("\"polydium\": \">=1.5.0\""),
+                    "fabric.mod.json must require polydium >= 1.5.0");
         }
     }
 

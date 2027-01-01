@@ -44,23 +44,26 @@ On an M4 Max running Linux at native Retina resolution, a scripted sprint, jump 
 | [Fabric Loader](https://fabricmc.net/use/) | 0.19.0 or newer |
 | [Fabric API](https://github.com/FabricMC/fabric) | for 26.3 |
 | [Sodium](https://github.com/CaffeineMC/sodium) | 0.9.0 or newer (built against 0.9.4) |
+| Polydium | 1.5.0 or newer (audited against 1.5.3) |
 | [Cloth Config](https://github.com/shedaniel/cloth-config) | optional, adds the full settings screen |
 
 **Then**
 
 1. Download the JAR from [Releases](https://github.com/AxxzyWasTaken/borealium/releases). One file covers both ARM64 and x64 Linux.
-2. Put it in your `mods` folder next to Sodium and Fabric API.
+2. Put it in your `mods` folder next to Sodium, Polydium and Fabric API.
 3. Start the game and run `/borealium status` to see what is active.
 
-### Using Polydium? Add one JVM flag
+### Polydium Vulkan takeover (on by default)
 
-With Polydium installed, Borealium leaves Polydium's Vulkan renderer in charge by default. To use Borealium's Vulkan path, which is how the benchmarks below were run, add this to your launcher's JVM arguments:
+No JVM flags are required. On **Polydium 1.5.3** (the audited release), Borealium's Vulkan 1.4 TBDR path takes over by default — the same Mode 2 setup used for the benchmarks below — while keeping Polydium's present thread, memory allocator, pipeline cache and occlusion culler running.
+
+To leave Polydium's Vulkan renderer in charge instead (for debugging or compatibility), opt out with:
 
 ```text
--Dborealium.polydiumVulkanTakeover=true
+-Dborealium.polydiumVulkanTakeover=false
 ```
 
-This works with **Polydium 1.5.3**, the version Borealium has been audited against. See [what each setup gives you](#what-runs-in-each-setup).
+See [what each setup gives you](#what-runs-in-each-setup).
 
 ## Benchmarks
 
@@ -113,7 +116,7 @@ Borealium checks which mods are installed before its code is applied. Where anot
 | Mod | What happens |
 |---|---|
 | **Sodium** | Required. Both the 0.9.2 and 0.9.4 renderer signatures are supported. |
-| **Polydium** 1.5.3 | Works alongside by default. [One flag](#using-polydium-add-one-jvm-flag) enables Borealium's Vulkan path. |
+| **Polydium** 1.5.3 | Required (`>=1.5.0`). Borealium's Vulkan path is [on by default](#polydium-vulkan-takeover-on-by-default); pass `=false` to opt out. |
 | **Iris** | Borealium's shader changes switch off while a shader pack is active. |
 | **Greedy Meshing** | Handles the merging. Borealium's shaders understand its vertex format. |
 | **Gnetum**, **Exordium** | Keep control of HUD caching. Borealium also speeds up Gnetum's final HUD draw. |
@@ -164,7 +167,7 @@ Borealium removes as much of all three as it safely can.
 
 ### The frame, end to end
 
-This is the full Vulkan path, as used with the Polydium takeover flag:
+This is the full Vulkan path, active by default on Polydium 1.5.3:
 
 ```mermaid
 flowchart TD
@@ -189,13 +192,13 @@ At 3428×2124, one full-screen 32-bit surface is about 29 MB. At 2,260 FPS, each
 
 ### What runs in each setup
 
-| Feature | Sodium only | Polydium (default) | Polydium + takeover flag |
-|---|:---:|:---:|:---:|
-| FP16 and slim terrain shaders, SPIR-V cache | ✅ | ✅ | ✅ |
-| NEON mesh cleanup, upload pacing, thread placement | ✅ | ✅ | ✅ |
-| Pass coalescing, scoped barriers, native command stream | ✅ | Polydium's renderer | ✅ |
-| Direct-to-swapchain, tile-only depth, direct terrain draws, UMA upload rings | [Opt-in](#advanced-flags) | — | ✅ |
-| Occlusion culling | Borealium (CPU, NEON) | Polydium | Polydium |
+| Feature | Default (Mode 2) | Opt-out (`polydiumVulkanTakeover=false`) |
+|---|:---:|:---:|
+| FP16 and slim terrain shaders, SPIR-V cache | ✅ | ✅ |
+| NEON mesh cleanup, upload pacing, thread placement | ✅ | ✅ |
+| Pass coalescing, scoped barriers, native command stream | ✅ | Polydium's renderer |
+| Direct-to-swapchain, tile-only depth, direct terrain draws, UMA upload rings | ✅ | — |
+| Occlusion culling | Polydium | Polydium |
 
 The sections below are for graphics, driver and mod developers.
 
@@ -320,7 +323,7 @@ Most people need none of these. Add them as JVM arguments and restart.
 
 | Flag | Default | Effect |
 |---|---|---|
-| `-Dborealium.polydiumVulkanTakeover` | `false` | Use Borealium's Vulkan path with Polydium 1.5.3 |
+| `-Dborealium.polydiumVulkanTakeover` | `true` | Use Borealium's Vulkan path with Polydium 1.5.3 (set `false` to opt out) |
 | `-Dborealium.polydiumOcclusionTakeover` | `false` | Use Borealium's occlusion culling instead of Polydium's |
 | `-Dborealium.directSwapchain` | on with takeover | Render straight to the swapchain image |
 | `-Dborealium.ephemeralMainDepth` | on with takeover | Keep depth in tile memory |
@@ -335,7 +338,7 @@ Most people need none of these. Add them as JVM arguments and restart.
 | `-Dborealium.gpuDrivenTerrain` | `false` | Experimental compute-driven terrain culling |
 | `-Dborealium.benchTelemetry` | `false` | Log detailed renderer counters |
 
-The four "on with takeover" flags can be set to `true` with **Sodium alone**. They have no effect with Polydium in its default mode.
+The four "on with takeover" flags are active by default in Mode 2 and have no effect when `-Dborealium.polydiumVulkanTakeover=false` is set.
 
 Borealium also suggests general JVM flags for your Java version in its settings. On Java 25 and ARM64:
 
